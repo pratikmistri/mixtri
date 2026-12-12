@@ -43,7 +43,7 @@ public static class TextOverlayPresets
         "\uE8E4", // AlignLeft
         overlay =>
         {
-            overlay.Animation = TextSlideAnimation.SlideUp;
+            overlay.Animation = TextSlideAnimation.LineReveal;
             overlay.Anchor = TextOverlayAnchor.BottomLeft;
             overlay.WidthFraction = 0.55;
             overlay.HeightFraction = 0.12;
@@ -115,7 +115,7 @@ public static class TextOverlayPresets
         "\uE8EC", // Tag
         overlay =>
         {
-            overlay.Animation = TextSlideAnimation.ScalePop;
+            overlay.Animation = TextSlideAnimation.SoftFocus;
             overlay.Anchor = TextOverlayAnchor.TopRight;
             overlay.WidthFraction = 0.26;
             overlay.HeightFraction = 0.11;
@@ -154,7 +154,7 @@ public static class TextOverlayPresets
         "\uE8E8", // FontIncrease
         overlay =>
         {
-            overlay.Animation = TextSlideAnimation.ZoomBlurIn;
+            overlay.Animation = TextSlideAnimation.WordReveal;
             overlay.Anchor = TextOverlayAnchor.MiddleCenter;
             overlay.WidthFraction = 0.82;
             overlay.HeightFraction = 0.22;
@@ -190,7 +190,7 @@ public static class TextOverlayPresets
         "\uE794", // Effects
         overlay =>
         {
-            overlay.Animation = TextSlideAnimation.FadeIn;
+            overlay.Animation = TextSlideAnimation.SoftFocus;
             overlay.Anchor = TextOverlayAnchor.BottomCenter;
             overlay.WidthFraction = 0.5;
             overlay.HeightFraction = 0.13;
@@ -226,7 +226,7 @@ public static class TextOverlayPresets
         "\uE736", // ReadingMode (distraction-free, text-only)
         overlay =>
         {
-            overlay.Animation = TextSlideAnimation.TrackingIn;
+            overlay.Animation = TextSlideAnimation.LineReveal;
             overlay.Anchor = TextOverlayAnchor.MiddleCenter;
             overlay.WidthFraction = 0.7;
             overlay.HeightFraction = 0.14;

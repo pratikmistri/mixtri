@@ -232,6 +232,7 @@ public sealed partial class EditorPage
     private static string TransitionFamilyTagFor(TransitionType type) => type switch
     {
         TransitionType.None => "None",
+        TransitionType.FocusDissolve or TransitionType.LiftDissolve => "Motion",
         TransitionType.Fade or TransitionType.CrossFade or TransitionType.DipToWhite => "Dissolve",
         TransitionType.SlideLeft or TransitionType.SlideRight or TransitionType.SlideUp or TransitionType.SlideDown => "Slide",
         TransitionType.PushLeft or TransitionType.PushRight or TransitionType.PushUp or TransitionType.PushDown => "Push",
@@ -245,6 +246,12 @@ public sealed partial class EditorPage
         (TransitionType.Fade, "Fade"),
         (TransitionType.CrossFade, "Cross Dissolve"),
         (TransitionType.DipToWhite, "Dip to White"),
+    ];
+
+    private static readonly (TransitionType Type, string Label)[] TransitionMotionVariants =
+    [
+        (TransitionType.FocusDissolve, "Focus Dissolve"),
+        (TransitionType.LiftDissolve, "Lift Dissolve"),
     ];
 
     private static readonly (TransitionType Type, string Label)[] TransitionSlideVariants =
@@ -281,6 +288,7 @@ public sealed partial class EditorPage
 
     private static (TransitionType Type, string Label)[] TransitionVariantsForFamily(string familyTag) => familyTag switch
     {
+        "Motion" => TransitionMotionVariants,
         "Dissolve" => TransitionDissolveVariants,
         "Slide" => TransitionSlideVariants,
         "Push" => TransitionPushVariants,

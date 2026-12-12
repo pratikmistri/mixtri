@@ -535,6 +535,7 @@ public sealed partial class EditorPage
         {
             Text = "Title",
             Duration = TimeSpan.FromSeconds(3),
+            Animation = TextSlideAnimation.WordReveal,
         };
 
         var playhead = ViewModel.Model.PlayheadPosition;

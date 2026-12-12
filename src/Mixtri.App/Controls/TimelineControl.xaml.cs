@@ -2865,6 +2865,7 @@ public sealed partial class TimelineControl : UserControl
     private (Color Fill, string Glyph) GetTransitionChipVisual(TransitionType type) => type switch
     {
         TransitionType.Fade or TransitionType.CrossFade or TransitionType.DipToWhite
+            or TransitionType.FocusDissolve or TransitionType.LiftDissolve
             => (TransitionChipDissolveColor, "D"),
         TransitionType.SlideLeft or TransitionType.SlideRight or TransitionType.SlideUp or TransitionType.SlideDown
             or TransitionType.PushLeft or TransitionType.PushRight or TransitionType.PushUp or TransitionType.PushDown
@@ -2901,6 +2902,8 @@ public sealed partial class TimelineControl : UserControl
     {
         TransitionType.Fade => "Fade (through black)",
         TransitionType.CrossFade => "Cross dissolve",
+        TransitionType.FocusDissolve => "Focus dissolve",
+        TransitionType.LiftDissolve => "Lift dissolve",
         TransitionType.DipToWhite => "Dip to white",
         TransitionType.SlideLeft => "Slide left",
         TransitionType.SlideRight => "Slide right",

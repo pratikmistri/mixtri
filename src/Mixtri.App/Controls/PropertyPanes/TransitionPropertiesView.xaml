@@ -32,6 +32,7 @@
                 AutomationProperties.Name="Transition family">
                 <ComboBoxItem Content="Automatic (Default)" Tag="Unset" />
                 <ComboBoxItem Content="Hard Cut (None)" Tag="None" />
+                <ComboBoxItem Content="Motion" Tag="Motion" />
                 <ComboBoxItem Content="Dissolve" Tag="Dissolve" />
                 <ComboBoxItem Content="Slide" Tag="Slide" />
                 <ComboBoxItem Content="Push" Tag="Push" />

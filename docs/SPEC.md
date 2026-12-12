@@ -326,6 +326,19 @@ Mixtri/
 - Multi-recording append onto one timeline, with per-source zoom-keyframe mapping
 - Segment transitions (dissolve, wipe, slide, push, stylized)
 - Animated text slides and text overlays
+  - Modern motion presets: Word Reveal and Line Reveal (staggered masked rises that retain
+    the shaped text layout), plus Soft Focus (a subtle sharpen and scale settle).
+  - New title inserts use Word Reveal. New text overlays use Soft Focus; existing saved
+    animation choices and automatic boundary behavior are unchanged.
+  - The Motion transition family offers Focus Dissolve (a restrained focus pull) and
+    Lift Dissolve (short vertical travel), shared by preview, MP4, and GIF rendering.
+  - Motion-design pass over every preset: exponential/critically-damped spring settles (no
+    PowerPoint-style bounce), em-relative travel, shaped per-glyph masks for kinetic presets,
+    axis-aligned motion blur on slides, a feathered gradient-matte Reveal, and a soft-trail
+    Typewriter. Labels: Scale In, Cascade Scale, Tilt In, Drop In (saved enum values unchanged).
+  - Transitions: dips drift and soften, Slide is a parallax cover with motion blur, Push and
+    Whip Pan blur along the travel axis, Wipe has a feathered edge, Zoom Blur is a continuous
+    push-through, and Glitch steps on a quantised clock.
 - `.mixtri` project packaging, file-type association, recent/open-projects page
 - Mini recording window + recording overlay, shell state machine
 - Media import (audio/video), audio playback engine with crossfades

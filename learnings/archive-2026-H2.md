@@ -3341,3 +3341,46 @@ the cross-path case. **For motion bugs, print the curve before theorising.**
   - A hook-start timeout must tear the hook thread down (post WM_QUIT + bounded join), and the thread itself must unhook if it installs after the start was abandoned; Dispose aborts the thread even when not recording.
   - Timeline keyboard path: Alt+Left/Right select base-track clips through the SAME `SelectSegment`/`SegmentSelected` path as a click; Delete stays with the page's accelerator (handling it in the control too risks a double delete); announcements via an invisible polite live-region TextBlock, nudges throttled.
 - **What didn't work / deferred**: Slow audio clock-drift correction on continuous streams (would need resampling or drop/insert in data-safety-critical capture code; needs Windows measurement first). Per-item UIA peers for timeline blocks (a live region + keyboard selection covers the main path for now). `.ogg` stays in the picker (works with Web Media Extensions) but failures now explain the missing codec.
+
+### 2026-12-11: Local build and launch blocked by missing toolchain
+- **Feature/area**: Local ARM64 app build and launch; no application code changed.
+- **Approaches tried**: Checked the prescribed VS Installer/vswhere location, command resolution, standard Visual Studio locations and registry entries, .NET installation, existing build outputs, and installed app packages.
+- **What worked**: Invoking `C:\Program Files\dotnet\dotnet.exe --info` directly confirmed only .NET 10 runtimes are installed and no SDKs were found.
+- **What didn't work**: VS MSBuild/Build Tools and the Windows SDK are absent from the checked locations; no existing app output or Mixtri/Musio package was available to launch. Building requires installing the Windows development toolchain first.
+
+### 2026-12-11: Install Windows toolchain and launch native ARM64 dev build
+- **Feature/area**: Local development setup and ARM64 build/deployment; no application code changed.
+- **Approaches tried**: Installed Visual Studio Build Tools through winget with `Microsoft.VisualStudio.Workload.UniversalBuildTools` and `Microsoft.VisualStudio.Component.Windows11SDK.26100`, then installed `Microsoft.DotNet.SDK.9` with `--architecture arm64`. Built with VS MSBuild using `/restore /t:Build /p:Configuration=Debug /p:Platform=ARM64`.
+- **What worked**: Verified .NET 9 ARM64 SDK/runtime installation, a successful build, manifest architecture `arm64`, and executable PE machine `0xAA64`. Registered the generated loose manifest with `Add-AppxPackage -Register` and launched `PratikMistri.Musio.Dev_9gph0n9984scy!App`; the responsive process had a visible `Mixtri (dev)` window.
+- **What didn't work**: Adding `-DisableDevelopmentMode` to loose-layout registration caused HRESULT `0x80073CF9` ("manifest is not in the package root"). Omitting that flag correctly registered the development package without touching the Store identity.
+
+### 2026-12-11: Text effects and motion working branch
+- **Feature/area**: Created `feature/text-effects-motion` from local `master` for modern, motion-design-quality text effects and transitions.
+- **Approaches tried**: Checked branch state and local modifications, then created and switched to the requested feature branch.
+- **What worked**: Preserved existing uncommitted setup learnings; no application behavior changed. Design direction is refined typography, timing, and easing rather than presentation-style presets.
+- **What didn't work**: None; animation implementation has not started.
+
+### 2026-12-11: Modern text reveals and restrained motion transitions
+- **Feature/area**: Shared text/transition renderers, animation pickers, new-title/overlay defaults, overlay presets, and focused regression coverage on `feature/text-effects-motion`.
+- **Approaches tried**: Added Word Reveal and Line Reveal using cached DirectWrite layouts with staggered masked rises, Soft Focus with a small scale/sharpen envelope, and Focus/Lift Dissolve variants in a new Motion transition family. Kept historical enum members and model defaults unchanged for saved-project compatibility.
+- **What worked**: ARM64 App and Tests compile successfully with VS MSBuild. Reveal masks isolate source text before moving it, merge same-line bidirectional regions, and put horizontal mask boundaries in whitespace gutters to accommodate italic overhangs. Dissolves extend source edges and composite incoming over opaque outgoing to avoid dark seams/dips. Built the app into session artifacts to avoid replacing the user's running binaries.
+- **What didn't work / unverified**: New title inserts are absolute overlay-track covers, so assigning them an `InTransition` would be dormant; kept their new default to Word Reveal and exposed scene dissolves only through real base-track boundaries. The targeted test run discovered no tests because enterprise Code Integrity policy rejected `Mixtri.Tests.dll` with `0x800711C7` (events 3033/3077); the runner nevertheless returned exit 0. No policy changes or bypasses were attempted. Regression tests compile but their pixel/serialization assertions and the subjective animation quality remain unverified at runtime; the running dev app was not restarted or updated.
+
+### 2026-12-11: Motion build deployment paused for unsaved work
+- **Feature/area**: Installing and relaunching the updated ARM64 development app.
+- **Approaches tried**: Verified the updated build and existing development registration, then sent the tray's ordinary Exit command through its existing window-message handler. On continuation, inspected the app with Windows UI Automation.
+- **What worked**: The guarded shutdown preserved the running editor and presented "You have unsaved changes" with Save, Don't save, and Cancel. No binaries, registration, or project data were replaced.
+- **What didn't work**: Deployment cannot proceed safely until the unsaved-project decision is resolved. The user was unavailable to answer; left the dialog and existing app intact rather than terminating the process or discarding work.
+
+### 2026-12-11: Updated ARM64 motion build installed and launched
+- **Feature/area**: Local development deployment of the modern text/motion build.
+- **Approaches tried**: After the user resolved the save prompt, confirmed the app had exited, verified manifest ARM64 and PE machine `0xAA64`, removed only the development registration with `-PreserveApplicationData`, copied the updated payload into the existing dev output directory, and registered its manifest.
+- **What worked**: Deployed App/Core DLL and executable hashes match the built payload. Launched the development AUMID and verified a responsive `Mixtri (dev)` window running from the updated directory. Application data was preserved; the Store package was untouched.
+- **What didn't work / unverified**: No deployment failure. Launch verification does not establish animation quality or replace the policy-blocked regression tests.
+
+### 2026-12-11: Motion-design overhaul of all text effects and transitions
+- **Feature/area**: `AnimatedTextEngine` (every text preset), `TransitionRenderer` (Fade/Dip, Slide, Push, Wipe, Zoom Blur, Whip Pan, Glitch), property-pane labels, SPEC.
+- **Approaches tried**: (1) Adding new presets only (WordReveal/LineReveal/SoftFocus) — user rejected as "not the overhaul". (2) Rewriting existing presets: exponential/spring settles in place of cubic/back/bounce easings, em- and resolution-relative travel, shaped per-glyph masks (StringInfo text elements, masks split at neighbour midpoints) for kinetic presets, directional motion blur for slides, feathered gradient-matte Reveal and Wipe, parallax cover Slide, axis motion blur on Push/Whip Pan, continuous push-through Zoom Blur, quantised Glitch clock.
+- **What worked**: Approach 2. Keeping enum members and only relabelling (Scale In, Cascade Scale, Tilt In, Drop In) preserved saved projects. A shared `DrawTransformed` (border → transform → compensated blur) kept transition output opaque at every scale. Never re-ease transition `progress`; only intensity envelopes (`PeakEnvelope`) are applied on top. Whole-text draws compose with the saved transform so caller transforms survive.
+- **What didn't work**: A PowerShell splice whose multi-line markers used LF failed silently against CRLF sources; normalize markers to the file's line endings. Changing `GlitchSliceOffset` itself would break literal-value tests, so quantise its input instead.
+- **Validation**: Core/App/Tests ARM64 builds succeed; full suite 1678 passed, 8 skipped. Visual quality not verified by the agent.

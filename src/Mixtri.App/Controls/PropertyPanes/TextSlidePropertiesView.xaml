@@ -45,24 +45,29 @@
                 x:Name="SlideAnimationCombo"
                 x:FieldModifier="public"
                 HorizontalAlignment="Stretch">
+                <ComboBoxItem Content="Word Reveal" Tag="WordReveal" />
+                <ComboBoxItem Content="Line Reveal" Tag="LineReveal" />
+                <ComboBoxItem Content="Soft Focus" Tag="SoftFocus" />
                 <ComboBoxItem Content="None" Tag="None" />
                 <ComboBoxItem Content="Fade In" Tag="FadeIn" />
                 <ComboBoxItem Content="Slide Up" Tag="SlideUp" />
                 <ComboBoxItem Content="Slide Down" Tag="SlideDown" />
                 <ComboBoxItem Content="Slide Left" Tag="SlideLeft" />
                 <ComboBoxItem Content="Slide Right" Tag="SlideRight" />
-                <ComboBoxItem Content="Scale Pop" Tag="ScalePop" />
+                <ComboBoxItem Content="Scale In" Tag="ScalePop" />
                 <ComboBoxItem Content="Zoom Blur In" Tag="ZoomBlurIn" />
                 <ComboBoxItem Content="Reveal (Wipe)" Tag="Reveal" />
                 <ComboBoxItem Content="Typewriter" Tag="TypeWriter" />
                 <ComboBoxItem Content="Typewriter + Caret" Tag="TypewriterCaret" />
                 <ComboBoxItem Content="Cascade Fade Up" Tag="CascadeFadeUp" />
-                <ComboBoxItem Content="Cascade Pop" Tag="CascadePop" />
+                <ComboBoxItem Content="Cascade Scale" Tag="CascadePop" />
                 <ComboBoxItem Content="Wave" Tag="Wave" />
                 <ComboBoxItem Content="Tracking In" Tag="TrackingIn" />
-                <ComboBoxItem Content="Rotate In" Tag="RotateIn" />
-                <ComboBoxItem Content="Bounce In" Tag="BounceIn" />
+                <ComboBoxItem Content="Tilt In" Tag="RotateIn" />
+                <ComboBoxItem Content="Drop In" Tag="BounceIn" />
             </ComboBox>
+            <TextBlock Text="Every preset settles on exponential or spring curves with motion blur. Word and line reveals use a masked rise; Soft Focus gently sharpens into place."
+                       Style="{StaticResource PropertyHintStyle}" />
         </StackPanel>
 
         <NumberBox x:Name="SlideDurationBox" x:FieldModifier="public"
