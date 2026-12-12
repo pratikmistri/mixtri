@@ -1,5 +1,6 @@
 using System.Numerics;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Effects;
 using Mixtri.Core.Timeline;
 using Windows.Foundation;
@@ -156,6 +157,10 @@ public class TransitionRenderer : IDisposable
             case TransitionType.Glitch:
                 RenderGlitch(ds, outgoing, incoming, progress, width, height);
                 break;
+            case TransitionType.FocusDissolve:
+            case TransitionType.LiftDissolve:
+                RenderMotionDissolve(ds, outgoing, incoming, type, progress, width, height);
+                break;
             default:
                 // None (and any future unhandled member) — no transition, hard cut to incoming.
                 // Scaled into the output rect like every other helper: incoming may render at a
@@ -172,50 +177,44 @@ public class TransitionRenderer : IDisposable
     }
 
     /// <summary>
-    /// Fade through a solid colour: outgoing fades out over the first half of the transition,
-    /// then incoming fades in over the second half. <see cref="TransitionType.Fade"/> dips
-    /// through black; <see cref="TransitionType.DipToWhite"/> is identical except it dips
-    /// through white — both share this implementation, parameterised on <paramref name="through"/>.
+    /// Dip through a solid colour with depth: the outgoing frame drifts ~3% toward camera and
+    /// softens as it fades, the incoming settles back from the same push as it resolves, and the
+    /// two overlap briefly around the midpoint so the dip breathes instead of hard-switching.
+    /// <see cref="TransitionType.Fade"/> dips through black; <see cref="TransitionType.DipToWhite"/>
+    /// through white.
     /// </summary>
     private static void RenderFade(
         CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
         double progress, int width, int height, Color through)
     {
         ds.Clear(through);
+        double t = progress;
+        float soften = (float)(PeakEnvelope(t) * 6 * height / 1080.0);
 
-        if (progress < 0.5)
+        float outOpacity = (float)Math.Clamp(1 - t / 0.55, 0, 1);
+        if (outOpacity > 0)
         {
-            // First half: outgoing fades out
-            float opacity = (float)(1.0 - progress * 2);
             if (outgoing is not null)
             {
-                ds.DrawImage(outgoing, new Rect(0, 0, width, height),
-                    new Rect(0, 0, outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height),
-                    opacity);
+                DrawTransformed(ds, outgoing, width, height, (float)(1 + 0.03 * t), 0, 0,
+                    soften, null, CanvasEdgeBehavior.Clamp, outOpacity);
             }
             else
             {
-                // No outgoing frame — the fade-from-black contract on Render's `outgoing`
-                // parameter applies regardless of which colour this fade dips *through*: without
-                // this, DipToWhite (through = white) with a null outgoing would start at solid
-                // white instead of black, since skipping the draw left the cleared `through`
-                // colour fully exposed at progress 0. Filling black at the same opacity the real
-                // outgoing frame would have used reproduces the same fade-from-black start for
-                // every colour this method is parameterised with.
+                // Fade-from-black contract (see Render's `outgoing` doc) holds for every dip
+                // colour: with no outgoing frame, black stands in for it at the same opacity.
                 ds.FillRectangle(new Rect(0, 0, width, height),
-                    Color.FromArgb((byte)Math.Round(opacity * 255), 0, 0, 0));
+                    Color.FromArgb((byte)Math.Round(outOpacity * 255), 0, 0, 0));
             }
         }
-        else
+
+        float inOpacity = (float)Math.Clamp((t - 0.45) / 0.55, 0, 1);
+        if (inOpacity > 0)
         {
-            // Second half: incoming fades in
-            float opacity = (float)((progress - 0.5) * 2);
-            ds.DrawImage(incoming, new Rect(0, 0, width, height),
-                new Rect(0, 0, incoming.SizeInPixels.Width, incoming.SizeInPixels.Height),
-                opacity);
+            DrawTransformed(ds, incoming, width, height, (float)(1 + 0.03 * (1 - t)), 0, 0,
+                soften, null, CanvasEdgeBehavior.Clamp, inOpacity);
         }
     }
-
     /// <summary>Direct crossfade: outgoing and incoming blend simultaneously.</summary>
     private static void RenderCrossFade(
         CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
@@ -250,54 +249,89 @@ public class TransitionRenderer : IDisposable
     }
 
     /// <summary>
-    /// Slide transition: incoming slides in from a direction while outgoing slides away in the
-    /// same direction, at the same rate — the two stay edge-to-edge (see <see cref="RenderPush"/>
-    /// for the identical edge-to-edge arithmetic, kept as a separate named helper so the two
-    /// effects can diverge independently later, e.g. if Slide grows an overshoot/spring while
-    /// Push stays perfectly rigid).
+    /// Restrained scene motion over an opaque dissolve. Edge extension prevents dark seams
+    /// during the lift and focus pull; motion uses the resolver's already-eased progress.
+    /// </summary>
+    private static void RenderMotionDissolve(
+        CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
+        TransitionType type, double progress, int width, int height)
+    {
+        ds.Clear(Black);
+        if (outgoing is not null)
+            Draw(outgoing, incomingSide: false, 1f);
+        Draw(incoming, incomingSide: true, (float)progress);
+
+        void Draw(CanvasBitmap bitmap, bool incomingSide, float opacity)
+        {
+            var (scale, offsetY, blurPixels) = MotionDissolveState(type, progress, incomingSide, height);
+            float w = bitmap.SizeInPixels.Width;
+            float h = bitmap.SizeInPixels.Height;
+            using var border = new BorderEffect
+            {
+                Source = bitmap,
+                ExtendX = CanvasEdgeBehavior.Clamp,
+                ExtendY = CanvasEdgeBehavior.Clamp,
+            };
+            using var transform = new Transform2DEffect
+            {
+                Source = border,
+                TransformMatrix = Matrix3x2.CreateScale(scale, new Vector2(w / 2, h / 2)) *
+                    Matrix3x2.CreateTranslation(0, offsetY * h / height),
+            };
+            using var blur = new GaussianBlurEffect
+            {
+                Source = transform,
+                BlurAmount = CompensateBlurForScale(blurPixels, w, h, width, height),
+                BorderMode = EffectBorderMode.Hard,
+            };
+            ds.DrawImage(blur, new Rect(0, 0, width, height), new Rect(0, 0, w, h), opacity);
+        }
+    }
+
+    internal static (float Scale, float OffsetY, float Blur) MotionDissolveState(
+        TransitionType type, double progress, bool incoming, int height)
+    {
+        double t = Math.Clamp(progress, 0, 1);
+        double distance = incoming ? 1 - t : t;
+        if (type == TransitionType.LiftDissolve)
+            return (1f, (float)((incoming ? 1 : -1) * distance * height * 0.035), 0f);
+
+        return ((float)(1 + distance * 0.025), 0f,
+            (float)(PeakEnvelope(t) * 10 * height / 1080.0));
+    }
+
+    /// <summary>
+    /// Parallax cover slide: the incoming frame travels the full width/height on top while the
+    /// outgoing frame recedes underneath at 30% of the speed and darkens, with motion blur along
+    /// the travel axis peaking mid-move. Uses the resolver's already-eased progress as-is.
     /// </summary>
     private static void RenderSlide(
         CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
         double progress, int width, int height, int dirX, int dirY)
     {
         // `progress` arrives ALREADY EASED from TransitionResolver.EasedProgress (see the doc
-        // comment on Render), so it is the final motion progress and is used as-is. This helper
-        // previously ran it through an internal SmoothStep as well, which applied a second curve
-        // on top of the user's configured easing and distorted the motion.
-        //
-        // (An earlier revision of this comment justified the removal by claiming Slide/Wipe were
-        // unreachable because every call site passed CrossFade. That was true only before the
-        // export and preview paths were wired to pass resolution.Type — they now pass whatever
-        // the user configured, so these effects are very much reachable. Avoiding the
-        // double-easing is the reason on its own; no reachability argument is needed or valid.)
+        // comment on Render), so it is the final motion progress and is never re-eased here.
         double t = progress;
+        double size = dirX != 0 ? width : height;
+        float? angle = dirX != 0 ? 0f : (float)(Math.PI / 2);
+        double envelope = PeakEnvelope(t);
 
-        double offsetX = dirX * width * (1.0 - t);
-        double offsetY = dirY * height * (1.0 - t);
+        // Opaque base: the fade-from-black side when there is no outgoing frame, and the
+        // backing for the incoming frame's soft, motion-blurred leading edge.
+        ds.Clear(Black);
 
-        // Draw outgoing shifted away
         if (outgoing is not null)
         {
-            double outOffsetX = -dirX * width * t;
-            double outOffsetY = -dirY * height * t;
-            var outDest = new Rect(outOffsetX, outOffsetY, width, height);
-            var outSrc = new Rect(0, 0,
-                outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height);
-            ds.DrawImage(outgoing, outDest, outSrc);
-        }
-        else
-        {
-            // Fade-from-black contract: at any t < 1 the incoming frame doesn't yet cover the
-            // whole output (it slides in from off-screen), so without this the uncovered region
-            // left the render target's native transparent background instead of solid black.
-            ds.Clear(Black);
+            DrawTransformed(ds, outgoing, width, height, 1f,
+                (float)(-dirX * width * t * 0.3), (float)(-dirY * height * t * 0.3),
+                (float)(envelope * size * 0.01), angle, CanvasEdgeBehavior.Clamp, 1f);
+            ds.FillRectangle(new Rect(0, 0, width, height),
+                Color.FromArgb((byte)Math.Round(Math.Clamp(t, 0, 1) * 0.35 * 255), 0, 0, 0));
         }
 
-        // Draw incoming sliding in
-        var inDest = new Rect(offsetX, offsetY, width, height);
-        var inSrc = new Rect(0, 0,
-            incoming.SizeInPixels.Width, incoming.SizeInPixels.Height);
-        ds.DrawImage(incoming, inDest, inSrc);
+        DrawTransformed(ds, incoming, width, height, 1f,
+            (float)(dirX * width * (1.0 - t)), (float)(dirY * height * (1.0 - t)),
+            (float)(envelope * size * 0.03), angle, null, 1f);
     }
 
     /// <summary>
@@ -306,33 +340,38 @@ public class TransitionRenderer : IDisposable
     /// <c>-dir * size * t</c> and incoming at offset <c>dir * size * (1 - t)</c> using the exact
     /// same <c>t</c> for both — at every instant the outgoing frame's trailing edge and the
     /// incoming frame's leading edge land on the same coordinate (<c>size * (1 - t)</c> along the
-    /// push axis), so there is never a gap or an overlap between them.
+    /// push axis), so there is never a gap or an overlap between them. A shutter-style motion
+    /// blur along the push axis peaks mid-move.
     /// </summary>
     private static void RenderPush(
         CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
-        double progress, int width, int height, int dirX, int dirY)
+        double progress, int width, int height, int dirX, int dirY) =>
+        RenderRigidPair(ds, outgoing, incoming, progress, width, height, dirX, dirY, 0.012);
+
+    private static void RenderRigidPair(
+        CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
+        double progress, int width, int height, int dirX, int dirY, double blurFraction)
     {
         (double outOffsetX, double inOffsetX) = PushPairOffsets(progress, dirX, width);
         (double outOffsetY, double inOffsetY) = PushPairOffsets(progress, dirY, height);
+        double size = dirX != 0 ? width : height;
+        float? angle = dirX != 0 ? 0f : (float)(Math.PI / 2);
+        float blur = (float)(PeakEnvelope(progress) * size * blurFraction);
+
+        // Opaque base under the blurred frames (and the fade-from-black side when outgoing is
+        // null) so effect-softened edges can never leave transparent pixels in the output.
+        ds.Clear(Black);
 
         if (outgoing is not null)
         {
-            var outDest = new Rect(outOffsetX, outOffsetY, width, height);
-            var outSrc = new Rect(0, 0,
-                outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height);
-            ds.DrawImage(outgoing, outDest, outSrc);
-        }
-        else
-        {
-            ds.Clear(Black);
+            // Clamp-extended so its blurred trailing edge reads as continuous image, not a seam.
+            DrawTransformed(ds, outgoing, width, height, 1f, (float)outOffsetX, (float)outOffsetY,
+                blur, angle, CanvasEdgeBehavior.Clamp, 1f);
         }
 
-        var inDest = new Rect(inOffsetX, inOffsetY, width, height);
-        var inSrc = new Rect(0, 0,
-            incoming.SizeInPixels.Width, incoming.SizeInPixels.Height);
-        ds.DrawImage(incoming, inDest, inSrc);
+        DrawTransformed(ds, incoming, width, height, 1f, (float)inOffsetX, (float)inOffsetY,
+            blur, angle, null, 1f);
     }
-
     /// <summary>
     /// Pure arithmetic for <see cref="RenderPush"/>'s rigid-pair translation along one axis:
     /// outgoing offset is <c>-dir * size * t</c>, incoming offset is <c>dir * size * (1 - t)</c>.
@@ -349,37 +388,52 @@ public class TransitionRenderer : IDisposable
         return (outgoingOffset, incomingOffset);
     }
 
-    /// <summary>Directional wipe: incoming is revealed through a rectangle that grows from one
-    /// edge of the frame. See <see cref="WipeRevealRect"/> for the direction convention.</summary>
+    /// <summary>
+    /// Feathered directional wipe: incoming is revealed behind a soft gradient edge (6% of the
+    /// travel axis) sweeping away from one edge of the frame, like an animated track matte
+    /// rather than a hard rectangle. See <see cref="WipeRevealRect"/> for the direction convention.
+    /// </summary>
     private static void RenderWipe(
         CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
         double progress, int width, int height, int dirX, int dirY)
     {
         double t = progress; // already eased by the caller — see the no-double-easing note on Render
 
-        // Draw outgoing (full)
         if (outgoing is not null)
         {
             ds.DrawImage(outgoing, new Rect(0, 0, width, height),
-                new Rect(0, 0,
-                    outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height));
+                new Rect(0, 0, outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height));
         }
         else
         {
             ds.Clear(Black);
         }
 
-        // Draw incoming clipped to the revealed area
-        Rect clip = WipeRevealRect(t, width, height, dirX, dirY);
-        if (clip.Width > 0 && clip.Height > 0)
+        double size = dirX != 0 ? width : height;
+        double feather = Math.Max(1, size * 0.06);
+        double front = t * (size + feather);            // transparent edge of the matte
+        double solid = front - feather;                 // fully revealed up to here
+
+        Rect clip = WipeRevealRect(Math.Min(1, front / size), width, height, dirX, dirY);
+        if (clip.Width <= 0 || clip.Height <= 0) return;
+
+        Vector2 Along(double d) => dirX > 0 ? new Vector2((float)d, 0)
+            : dirX < 0 ? new Vector2((float)(width - d), 0)
+            : dirY < 0 ? new Vector2(0, (float)(height - d))
+            : new Vector2(0, (float)d);
+
+        using var matte = new CanvasLinearGradientBrush(ds, White, Color.FromArgb(0, 255, 255, 255))
         {
-            using var layer = ds.CreateLayer(1.0f, clip);
+            StartPoint = Along(solid),
+            EndPoint = Along(front),
+        };
+        using (ds.CreateLayer(matte))
+        using (ds.CreateLayer(1.0f, clip))
+        {
             ds.DrawImage(incoming, new Rect(0, 0, width, height),
-                new Rect(0, 0,
-                    incoming.SizeInPixels.Width, incoming.SizeInPixels.Height));
+                new Rect(0, 0, incoming.SizeInPixels.Width, incoming.SizeInPixels.Height));
         }
     }
-
     /// <summary>
     /// Computes the axis-aligned reveal rectangle for a directional wipe at progress
     /// <paramref name="t"/>. <paramref name="dirX"/>/<paramref name="dirY"/> indicate which edge
@@ -405,152 +459,119 @@ public class TransitionRenderer : IDisposable
     }
 
     /// <summary>
-    /// Whip-zoom / dolly-punch transition: the outgoing frame scales up and blurs away while the
-    /// incoming frame scales down from an over-zoomed start into its resting size and sharpens.
-    /// The blur radius is not monotonic with progress — it ramps up and back down, peaking at the
-    /// transition's midpoint (<see cref="PeakEnvelope"/>), so both frames are sharp at the very
-    /// start/end and only the middle of the whip is blurred.
+    /// Continuous push-through: the camera keeps travelling forward — the outgoing frame rushes
+    /// toward the lens (to 140%) while the incoming frame arrives from just behind it (85% →
+    /// 100%, edge-mirrored so it never shows a border) and resolves over it. Defocus peaks
+    /// mid-move (<see cref="PeakEnvelope"/>) so both ends are perfectly sharp.
     /// </summary>
     private static void RenderZoomBlur(
         CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
         double progress, int width, int height)
     {
-        const float MaxBlur = 24f;
-        const float MaxZoom = 0.35f;
-
         double t = progress;
-        double envelope = PeakEnvelope(t);
-        var destRect = new Rect(0, 0, width, height);
+        float blur = (float)(PeakEnvelope(t) * 22 * Math.Max(1, height) / 1080.0);
 
+        // Opaque base: fade-from-black side when outgoing is null; backs any blurred edges.
         ds.Clear(Black);
 
         if (outgoing is not null)
         {
-            var center = new Vector2(
-                outgoing.SizeInPixels.Width / 2f, outgoing.SizeInPixels.Height / 2f);
-            float scale = 1f + MaxZoom * (float)t;
-            // See CompensateBlurForScale: blurring in outgoing's own source-pixel space, then
-            // scaling that into `destRect`, would otherwise make the blur radius depend on
-            // outgoing's resolution relative to the requested output.
-            float blurAmount = CompensateBlurForScale(
-                MaxBlur * (float)envelope,
-                outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height,
-                width, height);
-
-            using var transform = new Transform2DEffect
-            {
-                Source = outgoing,
-                TransformMatrix = Matrix3x2.CreateScale(scale, center),
-            };
-            using var blur = new GaussianBlurEffect
-            {
-                Source = transform,
-                BlurAmount = blurAmount,
-                BorderMode = EffectBorderMode.Soft,
-            };
-
-            var srcRect = new Rect(0, 0,
-                outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height);
-            // Opaque, with the incoming dissolved over it — see RenderCrossFade. Drawing both
-            // sides at partial opacity over the black clear dipped the whip dark mid-transition.
-            // The clear stays: it is the fade-from-black base when there is no outgoing frame,
-            // and backs the Soft-border blur's feathered edges.
-            ds.DrawImage(blur, destRect, srcRect, 1f);
+            DrawTransformed(ds, outgoing, width, height, (float)(1 + 0.4 * t), 0, 0,
+                blur, null, CanvasEdgeBehavior.Clamp, 1f);
         }
 
+        float weight = (float)Math.Clamp((t - 0.35) / 0.3, 0, 1);
+        if (weight > 0)
         {
-            var center = new Vector2(
-                incoming.SizeInPixels.Width / 2f, incoming.SizeInPixels.Height / 2f);
-            float scale = 1f + MaxZoom * (float)(1.0 - t);
-            float blurAmount = CompensateBlurForScale(
-                MaxBlur * (float)envelope,
-                incoming.SizeInPixels.Width, incoming.SizeInPixels.Height,
-                width, height);
-
-            using var transform = new Transform2DEffect
-            {
-                Source = incoming,
-                TransformMatrix = Matrix3x2.CreateScale(scale, center),
-            };
-            using var blur = new GaussianBlurEffect
-            {
-                Source = transform,
-                BlurAmount = blurAmount,
-                BorderMode = EffectBorderMode.Soft,
-            };
-
-            var srcRect = new Rect(0, 0,
-                incoming.SizeInPixels.Width, incoming.SizeInPixels.Height);
-            ds.DrawImage(blur, destRect, srcRect, (float)t);
+            DrawTransformed(ds, incoming, width, height, (float)(0.85 + 0.15 * t), 0, 0,
+                blur, null, CanvasEdgeBehavior.Mirror, weight);
         }
     }
 
     /// <summary>
-    /// Horizontal whip-pan: a <see cref="RenderPush"/>-style rigid-pair push with directional
-    /// motion blur layered on top. The blur strength peaks at the transition's midpoint
-    /// (<see cref="PeakEnvelope"/>) and is zero at both ends, mimicking a fast camera whip-pan
-    /// that is sharp just before and after the snap and blurred only mid-motion.
+    /// Whip-pan: a <see cref="RenderPush"/>-style rigid pair with heavy directional motion blur
+    /// that peaks at the midpoint (<see cref="PeakEnvelope"/>) and is zero at both ends, like a
+    /// fast camera whip that is sharp just before and after the snap.
     /// </summary>
     private static void RenderWhipPan(
         CanvasDrawingSession ds, CanvasBitmap? outgoing, CanvasBitmap incoming,
-        double progress, int width, int height, int dirX)
+        double progress, int width, int height, int dirX) =>
+        RenderRigidPair(ds, outgoing, incoming, progress, width, height, dirX, 0, 0.045);
+
+    /// <summary>
+    /// Draws <paramref name="bitmap"/> scaled into the output with an optional edge extension,
+    /// centred scale, translation (in OUTPUT pixels) and Gaussian or directional blur (also in
+    /// OUTPUT pixels — compensated for the bitmap's own source→output scale).
+    /// </summary>
+    private static void DrawTransformed(
+        CanvasDrawingSession ds, CanvasBitmap bitmap, int width, int height,
+        float scale, float offsetX, float offsetY, float blur, float? blurAngle,
+        CanvasEdgeBehavior? edge, float opacity)
     {
-        const float MaxBlur = 40f;
-
-        double t = progress;
-        double envelope = PeakEnvelope(t);
-        float desiredOutputBlur = MaxBlur * (float)envelope;
-
-        // Clear to opaque black unconditionally first (not only when outgoing is null): both
-        // frames here are drawn via a DirectionalBlurEffect wrapping the source bitmap directly,
-        // and a soft-bordered blur effect can produce partially-transparent edge pixels even at
-        // full nominal opacity (most visible when a small bitmap is scaled up steeply, so a
-        // single source-edge pixel maps to many output pixels). Compositing those draws onto an
-        // already-opaque background — same reasoning as RenderCrossFade/RenderZoomBlur — keeps
-        // the final output frame fully opaque regardless of any such effect-internal edge
-        // softening, rather than only patching the outgoing-is-null case.
-        ds.Clear(Black);
-
-        if (outgoing is not null)
+        float w = bitmap.SizeInPixels.Width;
+        float h = bitmap.SizeInPixels.Height;
+        ICanvasImage image = bitmap;
+        BorderEffect? border = null;
+        Transform2DEffect? transform = null;
+        IDisposable? blurEffect = null;
+        try
         {
-            double outOffsetX = -dirX * width * t;
-            var outDest = new Rect(outOffsetX, 0, width, height);
-            var outSrc = new Rect(0, 0,
-                outgoing.SizeInPixels.Width, outgoing.SizeInPixels.Height);
-
-            // See CompensateDirectionalBlurForScale: the blur is applied in outgoing's own
-            // source-pixel space (Source = outgoing directly, no intermediate), so it must be
-            // compensated for outgoing's own horizontal scale factor into the output — otherwise
-            // a video frame at source resolution and a text slide at project resolution end up
-            // blurred by very different amounts for the same nominal blur strength.
-            float outBlurAmount = CompensateDirectionalBlurForScale(
-                desiredOutputBlur, outgoing.SizeInPixels.Width, width);
-
-            using var blur = new DirectionalBlurEffect
+            if (edge is { } extend)
             {
-                Source = outgoing,
-                Angle = 0f, // horizontal — matches the horizontal push direction
-                BlurAmount = outBlurAmount,
-            };
-            ds.DrawImage(blur, outDest, outSrc);
+                border = new BorderEffect { Source = bitmap, ExtendX = extend, ExtendY = extend };
+                image = border;
+            }
+
+            if (scale != 1f || offsetX != 0f || offsetY != 0f)
+            {
+                transform = new Transform2DEffect
+                {
+                    Source = image,
+                    TransformMatrix = Matrix3x2.CreateScale(scale, new Vector2(w / 2, h / 2)) *
+                        Matrix3x2.CreateTranslation(offsetX * w / width, offsetY * h / height),
+                };
+                image = transform;
+            }
+
+            if (blur > 0.25f)
+            {
+                if (blurAngle is { } angle)
+                {
+                    bool horizontal = Math.Abs(Math.Sin(angle)) < 0.5;
+                    var directional = new DirectionalBlurEffect
+                    {
+                        Source = image,
+                        Angle = angle,
+                        BlurAmount = horizontal
+                            ? CompensateDirectionalBlurForScale(blur, w, width)
+                            : CompensateDirectionalBlurForScale(blur, h, height),
+                        BorderMode = EffectBorderMode.Hard,
+                    };
+                    blurEffect = directional;
+                    image = directional;
+                }
+                else
+                {
+                    var gaussian = new GaussianBlurEffect
+                    {
+                        Source = image,
+                        BlurAmount = CompensateBlurForScale(blur, w, h, width, height),
+                        BorderMode = EffectBorderMode.Hard,
+                    };
+                    blurEffect = gaussian;
+                    image = gaussian;
+                }
+            }
+
+            ds.DrawImage(image, new Rect(0, 0, width, height), new Rect(0, 0, w, h), opacity);
         }
-
-        double inOffsetX = dirX * width * (1.0 - t);
-        var inDest = new Rect(inOffsetX, 0, width, height);
-        var inSrc = new Rect(0, 0,
-            incoming.SizeInPixels.Width, incoming.SizeInPixels.Height);
-        float inBlurAmount = CompensateDirectionalBlurForScale(
-            desiredOutputBlur, incoming.SizeInPixels.Width, width);
-
-        using var inBlur = new DirectionalBlurEffect
+        finally
         {
-            Source = incoming,
-            Angle = 0f,
-            BlurAmount = inBlurAmount,
-        };
-        ds.DrawImage(inBlur, inDest, inSrc);
+            blurEffect?.Dispose();
+            transform?.Dispose();
+            border?.Dispose();
+        }
     }
-
     /// <summary>
     /// RGB channel-split glitch: a crossfade underneath, with red/blue channel copies of the
     /// incoming frame separated horizontally in opposite directions, plus a handful of horizontal
@@ -605,7 +626,8 @@ public class TransitionRenderer : IDisposable
 
         for (int i = 0; i < SliceCount; i++)
         {
-            double offsetFrac = GlitchSliceOffset(i, t);
+            // Quantised to 18 steps across the transition: digital glitches jump, they don't glide.
+            double offsetFrac = GlitchSliceOffset(i, Math.Floor(t * 18) / 18);
             float offsetX = (float)(offsetFrac * width * 0.06 * envelope);
             if (Math.Abs(offsetX) < 0.5f) continue;
 

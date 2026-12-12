@@ -17,6 +17,40 @@ using Windows.UI;
 [TestClass]
 public sealed class TransitionRendererTests
 {
+    [TestMethod]
+    [DataRow(TransitionType.FocusDissolve)]
+    [DataRow(TransitionType.LiftDissolve)]
+    public void MotionDissolve_MotionIsSmallAndRestingEndpointsAreExact(TransitionType type)
+    {
+        Assert.AreEqual((1f, 0f, 0f), TransitionRenderer.MotionDissolveState(type, 0, false, 1080));
+        Assert.AreEqual((1f, 0f, 0f), TransitionRenderer.MotionDissolveState(type, 1, true, 1080));
+        foreach (double progress in new[] { 0.25, 0.5, 0.75 })
+        {
+            var state = TransitionRenderer.MotionDissolveState(type, progress, true, 1080);
+            Assert.IsTrue(state.Scale >= 1 && state.Scale <= 1.0251);
+            Assert.IsTrue(Math.Abs(state.OffsetY) <= 1080 * 0.035);
+            var large = TransitionRenderer.MotionDissolveState(type, progress, true, 2160);
+            Assert.AreEqual(state.OffsetY * 2, large.OffsetY, 1e-5);
+            Assert.AreEqual(state.Blur * 2, large.Blur, 1e-5);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(TransitionType.FocusDissolve)]
+    [DataRow(TransitionType.LiftDissolve)]
+    public void MotionDissolve_EqualFlatFramesDoNotDarkenAtEdgesOrMidpoint(TransitionType type)
+    {
+        using var device = new CanvasDevice(forceSoftwareRenderer: true);
+        using var renderer = new TransitionRenderer(device);
+        using var frame = MakeBitmap(device, Color.FromArgb(255, 220, 220, 220), 80, 60);
+        foreach (double progress in new[] { 0.1, 0.3, 0.5, 0.8 })
+        {
+            using var result = renderer.Render(frame, frame, type, progress, 160, 120);
+            Assert.IsTrue(result.GetPixelColors().All(c => c.A == 255 && Math.Abs(c.R - 220) <= 1),
+                "Clamped motion and blur must not introduce dark borders or an opacity dip.");
+        }
+    }
+
     private static CanvasDevice? TryCreateDevice()
     {
         try

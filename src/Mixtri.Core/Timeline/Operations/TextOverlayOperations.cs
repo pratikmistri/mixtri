@@ -26,6 +26,7 @@ public class AddTextOverlayOperation : IEditOperation
             Start = sourceStart,
             Duration = sourceDuration,
             Text = text ?? "Text",
+            Animation = TextSlideAnimation.SoftFocus,
             SourceVideoFilePath = sourceVideoFilePath,
         };
     }

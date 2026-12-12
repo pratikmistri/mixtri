@@ -767,21 +767,25 @@ public enum TextSlideAnimation
     SlideRight,
 
     // ── Whole-text scale / cinematic ──
-    ScalePop,      // scales in with an overshoot bounce
-    ZoomBlurIn,    // zooms from large + blur, settling sharp (cinematic title)
-    Reveal,        // left-to-right mask wipe reveal
+    ScalePop,      // "Scale In": grows from 88% on a soft spring with a subtle defocus
+    ZoomBlurIn,    // racks in from just in front of the lens, defocused, settling sharp
+    Reveal,        // feathered gradient-matte wipe across the shaped text, with drift
 
     // ── Typewriter ──
     TypeWriter,
-    TypewriterCaret, // typewriter with a blinking caret
+    TypewriterCaret, // typewriter with a softly blinking caret
 
     // ── Per-character kinetic typography ──
-    CascadeFadeUp,   // characters fade + rise in, staggered
-    CascadePop,      // characters scale-pop in, staggered (overshoot)
-    Wave,            // characters bob continuously in a sine wave
-    TrackingIn,      // letters expand from condensed to normal spacing + fade
-    RotateIn,        // characters rotate/spin into place, staggered
-    BounceIn,        // characters drop in with a bounce, staggered
+    CascadeFadeUp,   // glyphs rise in on overlapping expo-out staggers
+    CascadePop,      // "Cascade Scale": glyphs spring up from 55%, staggered
+    Wave,            // glyphs rise in, then drift on a slow travelling sine
+    TrackingIn,      // letter-spacing converges from wide to set tracking + fade
+    RotateIn,        // "Tilt In": glyphs tilt up ~15° from the baseline, staggered
+    BounceIn,        // "Drop In": glyphs drop and land on a damped spring, staggered
+
+    WordReveal,
+    LineReveal,
+    SoftFocus,
 }
 
 /// <summary>
@@ -846,6 +850,8 @@ public enum TransitionType
     PushDown,
     /// <summary>RGB channel split with slice displacement.</summary>
     Glitch,
+    FocusDissolve,
+    LiftDissolve,
 }
 
 /// <summary>
