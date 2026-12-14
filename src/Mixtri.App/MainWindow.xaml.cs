@@ -55,6 +55,9 @@ public sealed partial class MainWindow : Window
         NavFrame.NavigationStopped += NavFrame_NavigationStopped;
 
         AppTitleBar.Loaded += AppTitleBar_Loaded;
+        // TitleBar re-applies its unscaled padding on FlowDirection changes; correct it after.
+        AppTitleBar.RegisterPropertyChangedCallback(FrameworkElement.FlowDirectionProperty,
+            (_, _) => DispatcherQueue.TryEnqueue(AlignTitleBarInsets));
         AppWindow.Changed += (_, args) =>
         {
             if (args.DidSizeChange || args.DidPresenterChange) AlignTitleBarInsets();
