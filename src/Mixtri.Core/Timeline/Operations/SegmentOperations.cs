@@ -596,10 +596,24 @@ public class SetTextSlideTextWindowOperation : SegmentEditOperationBase
 /// and audio in sync by creating two video segments whose source ranges
 /// correspond to the content before and after the split point.
 /// </summary>
-public class SplitAndInsertTextSlideOperation : SegmentEditOperationBase
+public class SplitAndInsertTextSlideOperation : SplitAndInsertSegmentOperation
+{
+    public SplitAndInsertTextSlideOperation(TimeSpan splitTime, TextSlideSegment slide)
+        : base(splitTime, slide, "Insert Text Slide")
+    {
+    }
+}
+
+/// <summary>
+/// Inserts any base-track segment (a text slide, or a pasted copy of a video clip) at an
+/// output time, splitting the base clip under that time so the insert ripples the rest of the
+/// timeline right — the same insert-edit a text slide has always used.
+/// </summary>
+public class SplitAndInsertSegmentOperation : SegmentEditOperationBase
 {
     private readonly TimeSpan _splitTime;
-    private readonly TextSlideSegment _slide;
+    private readonly TimelineSegment _slide;
+    private readonly string _description;
     private SegmentListSnapshot? _snapshot;
 
     // Minted once and reused on redo, so later operations on the stack that target a half by
@@ -607,17 +621,19 @@ public class SplitAndInsertTextSlideOperation : SegmentEditOperationBase
     private string? _firstHalfId;
     private string? _secondHalfId;
 
-    public override string Description => "Insert Text Slide";
+    public override string Description => _description;
 
-    public SplitAndInsertTextSlideOperation(TimeSpan splitTime, TextSlideSegment slide)
+    public SplitAndInsertSegmentOperation(TimeSpan splitTime, TimelineSegment segment, string description = "Insert Segment")
     {
-        _slide = slide ?? throw new ArgumentNullException(nameof(slide));
+        _slide = segment ?? throw new ArgumentNullException(nameof(segment));
         _splitTime = splitTime;
+        _description = description;
     }
 
     protected override bool ExecuteCore(TimelineModel model)
     {
         _snapshot = SegmentListSnapshot.Capture(model);
+        _slide.TrackIndex = TimelineModel.BaseTrackIndex;
 
         // Resolve what is at the split time the same way SplitSegmentAtTimeOperation does
         // (topmost covering segment). The slide itself goes onto the BASE chain, so when that

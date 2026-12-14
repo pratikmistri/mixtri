@@ -1,21 +1,30 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <UserControl
     x:Class="Mixtri_App.Controls.PropertyPanes.TextOverlayPropertiesView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:controls="using:Mixtri_App.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <StackPanel Spacing="20" Margin="0,14,0,18">
+    <StackPanel Spacing="10" Margin="0,12,0,18">
 
-        <!-- Presets -->
-        <StackPanel Spacing="10">
-            <TextBlock Text="Presets" Style="{StaticResource PropertyLabelStyle}" />
-            <!-- Grows to fit its tiles; the pane's ScrollViewer owns the overflow so the
-                 user never gets a second scrollbar nested inside the pane (see
-                 TextSlidePropertiesView.SlideGradientPresets for the same rule). -->
+        <!-- Text first: it is what every overlay edit starts with. -->
+        <TextBox
+            x:Name="OverlayTextBox"
+            x:FieldModifier="public"
+            AcceptsReturn="True"
+            TextWrapping="Wrap"
+            MinHeight="40"
+            PlaceholderText="Overlay text..."
+            AutomationProperties.Name="Overlay text" />
+
+        <controls:PropertySection Header="Style" SettingsKey="Overlay.Style">
+            <StackPanel Spacing="6">
+                <!-- Grows to fit its tiles; the pane's ScrollViewer owns the overflow so the
+                     user never gets a second scrollbar nested inside the pane. -->
             <GridView
                 x:Name="OverlayPresets"
                 x:FieldModifier="public"
@@ -26,57 +35,16 @@
                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                 SelectionMode="Single"
                 AutomationProperties.Name="Overlay presets" />
-        </StackPanel>
+            </StackPanel>
+        </controls:PropertySection>
 
-        <!-- Text -->
-        <StackPanel Spacing="6">
-            <TextBlock Text="Text" Style="{StaticResource PropertyLabelStyle}" />
-            <TextBox
-                x:Name="OverlayTextBox"
-                x:FieldModifier="public"
-                AcceptsReturn="True"
-                TextWrapping="Wrap"
-                MinHeight="60"
-                PlaceholderText="Overlay text..."
-                AutomationProperties.Name="Overlay text" />
-        </StackPanel>
-
-        <!-- Animation -->
-        <StackPanel Spacing="6">
-            <TextBlock Text="Animation" Style="{StaticResource PropertyLabelStyle}" />
-            <ComboBox
-                x:Name="OverlayAnimationCombo"
-                x:FieldModifier="public"
-                HorizontalAlignment="Stretch"
-                AutomationProperties.Name="Overlay animation">
-                <ComboBoxItem Content="Word Reveal" Tag="WordReveal" />
-                <ComboBoxItem Content="Line Reveal" Tag="LineReveal" />
-                <ComboBoxItem Content="Soft Focus" Tag="SoftFocus" />
-                <ComboBoxItem Content="None" Tag="None" />
-                <ComboBoxItem Content="Fade In" Tag="FadeIn" />
-                <ComboBoxItem Content="Slide Up" Tag="SlideUp" />
-                <ComboBoxItem Content="Slide Down" Tag="SlideDown" />
-                <ComboBoxItem Content="Slide Left" Tag="SlideLeft" />
-                <ComboBoxItem Content="Slide Right" Tag="SlideRight" />
-                <ComboBoxItem Content="Scale In" Tag="ScalePop" />
-                <ComboBoxItem Content="Zoom Blur In" Tag="ZoomBlurIn" />
-                <ComboBoxItem Content="Reveal (Wipe)" Tag="Reveal" />
-                <ComboBoxItem Content="Typewriter" Tag="TypeWriter" />
-                <ComboBoxItem Content="Typewriter + Caret" Tag="TypewriterCaret" />
-                <ComboBoxItem Content="Cascade Fade Up" Tag="CascadeFadeUp" />
-                <ComboBoxItem Content="Cascade Scale" Tag="CascadePop" />
-                <ComboBoxItem Content="Wave" Tag="Wave" />
-                <ComboBoxItem Content="Tracking In" Tag="TrackingIn" />
-                <ComboBoxItem Content="Tilt In" Tag="RotateIn" />
-                <ComboBoxItem Content="Drop In" Tag="BounceIn" />
-            </ComboBox>
-            <TextBlock Text="Every preset settles on exponential or spring curves with motion blur. Word and line reveals preserve the text layout; Soft Focus pulls focus into place."
-                       Style="{StaticResource PropertyHintStyle}" />
-        </StackPanel>
-
-        <!-- Font -->
-        <StackPanel Spacing="6">
-            <TextBlock Text="Font" Style="{StaticResource PropertyLabelStyle}" />
+        <controls:PropertySection Header="Typography" SettingsKey="Overlay.Typography">
+            <StackPanel Spacing="8">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="104" />
+                    </Grid.ColumnDefinitions>
             <ComboBox
                 x:Name="OverlayFontCombo"
                 x:FieldModifier="public"
@@ -97,42 +65,19 @@
                 <ComboBoxItem Content="Comic Sans MS" Tag="Comic Sans MS" FontFamily="Comic Sans MS" />
                 <ComboBoxItem Content="Impact" Tag="Impact" FontFamily="Impact" />
             </ComboBox>
-        </StackPanel>
-
-        <!-- Duration + Font size -->
-        <Grid ColumnSpacing="10">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0" Spacing="6">
-                <TextBlock Text="Duration (s)" Style="{StaticResource PropertyLabelStyle}" />
-                <NumberBox
-                    x:Name="OverlayDurationBox"
-                    x:FieldModifier="public"
-                    Minimum="0.5"
-                    Maximum="60"
-                    SpinButtonPlacementMode="Inline"
-                    SmallChange="0.5"
-                    AutomationProperties.Name="Overlay duration" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="6">
-                <TextBlock Text="Font Size" Style="{StaticResource PropertyLabelStyle}" />
-                <NumberBox
-                    x:Name="OverlayFontSizeBox"
-                    x:FieldModifier="public"
-                    Minimum="12"
-                    Maximum="200"
-                    SpinButtonPlacementMode="Inline"
-                    SmallChange="2"
-                    AutomationProperties.Name="Overlay font size" />
-            </StackPanel>
-        </Grid>
-
-        <!-- Text color -->
-        <StackPanel Spacing="6">
-            <TextBlock Text="Text Color" Style="{StaticResource PropertyLabelStyle}" />
-            <DropDownButton HorizontalAlignment="Stretch" AutomationProperties.Name="Overlay text color">
+                    <NumberBox
+                        x:Name="OverlayFontSizeBox"
+                        x:FieldModifier="public"
+                        Grid.Column="1"
+                        Minimum="12"
+                        Maximum="200"
+                        SpinButtonPlacementMode="Compact"
+                        SmallChange="2"
+                        ToolTipService.ToolTip="Font size"
+                        AutomationProperties.Name="Overlay font size" />
+                </Grid>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+            <DropDownButton Padding="6,4" AutomationProperties.Name="Overlay text color" ToolTipService.ToolTip="Text color">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Border
                         x:Name="OverlayTextColorSwatch"
@@ -141,7 +86,7 @@
                         CornerRadius="{StaticResource SmallCornerRadius}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" />
-                    <TextBlock x:Name="OverlayTextColorText" x:FieldModifier="public" Text="#FFFFFF" VerticalAlignment="Center" />
+                    <TextBlock x:Name="OverlayTextColorText" x:FieldModifier="public" Text="#FFFFFF" Visibility="Collapsed" />
                 </StackPanel>
                 <DropDownButton.Flyout>
                     <Flyout>
@@ -153,12 +98,6 @@
                     </Flyout>
                 </DropDownButton.Flyout>
             </DropDownButton>
-        </StackPanel>
-
-        <!-- Formatting: bold / italic / alignment -->
-        <StackPanel Spacing="6">
-            <TextBlock Text="Formatting" Style="{StaticResource PropertyLabelStyle}" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
                 <ToggleButton x:Name="OverlayBoldToggle" x:FieldModifier="public" Padding="8,6"
                               ToolTipService.ToolTip="Bold"
                               AutomationProperties.Name="Overlay bold">
@@ -188,12 +127,59 @@
                         </ctk:SegmentedItem.Icon>
                     </ctk:SegmentedItem>
                 </ctk:Segmented>
+                </StackPanel>
             </StackPanel>
-        </StackPanel>
+        </controls:PropertySection>
 
-        <!-- Placement: 9-point anchor picker, custom-position hint, width/margin -->
-        <StackPanel Spacing="8">
-            <TextBlock Text="Placement" Style="{StaticResource PropertyLabelStyle}" />
+        <controls:PropertySection Header="Animation" SettingsKey="Overlay.Animation">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="104" />
+                </Grid.ColumnDefinitions>
+            <ComboBox
+                x:Name="OverlayAnimationCombo"
+                x:FieldModifier="public"
+                HorizontalAlignment="Stretch"
+                AutomationProperties.Name="Overlay animation"
+                ToolTipService.ToolTip="Every preset settles on exponential or spring curves with motion blur. Word and line reveals preserve the text layout; Soft Focus pulls focus into place.">
+                <ComboBoxItem Content="Word Reveal" Tag="WordReveal" />
+                <ComboBoxItem Content="Line Reveal" Tag="LineReveal" />
+                <ComboBoxItem Content="Soft Focus" Tag="SoftFocus" />
+                <ComboBoxItem Content="None" Tag="None" />
+                <ComboBoxItem Content="Fade In" Tag="FadeIn" />
+                <ComboBoxItem Content="Slide Up" Tag="SlideUp" />
+                <ComboBoxItem Content="Slide Down" Tag="SlideDown" />
+                <ComboBoxItem Content="Slide Left" Tag="SlideLeft" />
+                <ComboBoxItem Content="Slide Right" Tag="SlideRight" />
+                <ComboBoxItem Content="Scale In" Tag="ScalePop" />
+                <ComboBoxItem Content="Zoom Blur In" Tag="ZoomBlurIn" />
+                <ComboBoxItem Content="Reveal (Wipe)" Tag="Reveal" />
+                <ComboBoxItem Content="Typewriter" Tag="TypeWriter" />
+                <ComboBoxItem Content="Typewriter + Caret" Tag="TypewriterCaret" />
+                <ComboBoxItem Content="Cascade Fade Up" Tag="CascadeFadeUp" />
+                <ComboBoxItem Content="Cascade Scale" Tag="CascadePop" />
+                <ComboBoxItem Content="Wave" Tag="Wave" />
+                <ComboBoxItem Content="Tracking In" Tag="TrackingIn" />
+                <ComboBoxItem Content="Tilt In" Tag="RotateIn" />
+                <ComboBoxItem Content="Drop In" Tag="BounceIn" />
+            </ComboBox>
+                <NumberBox
+                    x:Name="OverlayDurationBox"
+                    x:FieldModifier="public"
+                    Grid.Column="1"
+                    Minimum="0.5"
+                    Maximum="60"
+                    SpinButtonPlacementMode="Compact"
+                    SmallChange="0.5"
+                    ToolTipService.ToolTip="Duration (seconds)"
+                    AutomationProperties.Name="Overlay duration" />
+            </Grid>
+        </controls:PropertySection>
+
+        <controls:PropertySection x:Name="OverlayPlacementSection" x:FieldModifier="public"
+                                  Header="Placement" SettingsKey="Overlay.Placement" IsExpanded="False">
+            <StackPanel Spacing="8">
             <Border HorizontalAlignment="Left"
                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -305,11 +291,12 @@
                 Minimum="0" Maximum="25"
                 StepFrequency="1"
                 AutomationProperties.Name="Overlay margin" />
-        </StackPanel>
+            </StackPanel>
+        </controls:PropertySection>
 
-        <!-- Background type -->
-        <StackPanel Spacing="6">
-            <TextBlock Text="Background" Style="{StaticResource PropertyLabelStyle}" />
+        <controls:PropertySection x:Name="OverlayBackgroundSection" x:FieldModifier="public"
+                                  Header="Background" SettingsKey="Overlay.Background" IsExpanded="False">
+            <StackPanel Spacing="10">
             <ComboBox
                 x:Name="OverlayBgTypeCombo"
                 x:FieldModifier="public"
@@ -322,7 +309,7 @@
                 <ComboBoxItem Content="Outline &amp; Shadow" Tag="OutlineShadow" />
                 <ComboBoxItem Content="Accent Bar" Tag="AccentBar" />
             </ComboBox>
-        </StackPanel>
+
 
         <!-- Shared box panel: color / opacity / corner radius / padding. These four
              properties (BackgroundColor, BackgroundOpacity, CornerRadius, PaddingScale)
@@ -513,23 +500,33 @@
             </StackPanel>
         </StackPanel>
 
-        <!-- Enabled toggle -->
-        <ToggleSwitch HeaderTemplate="{StaticResource PropertyHeaderTemplate}"
-            x:Name="OverlayEnabledToggle"
-            x:FieldModifier="public"
-            Header="Enabled"
-            AutomationProperties.Name="Overlay enabled" />
-
-        <Button
-            x:Name="RemoveOverlayButton"
-            x:FieldModifier="public"
-            HorizontalAlignment="Stretch"
-            ToolTipService.ToolTip="Remove selected text overlay"
-            AutomationProperties.Name="Remove overlay">
-            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-                <FontIcon FontSize="14" Glyph="&#xE74D;" />
-                <TextBlock Text="Remove Overlay" />
             </StackPanel>
-        </Button>
+        </controls:PropertySection>
+
+        <!-- Footer: visibility + delete on one row. -->
+        <Grid ColumnSpacing="8" Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ToggleSwitch
+                x:Name="OverlayEnabledToggle"
+                x:FieldModifier="public"
+                OnContent="Visible"
+                OffContent="Hidden"
+                MinWidth="0"
+                AutomationProperties.Name="Overlay enabled" />
+            <Button
+                x:Name="RemoveOverlayButton"
+                x:FieldModifier="public"
+                Grid.Column="1"
+                ToolTipService.ToolTip="Remove selected text overlay (Del)"
+                AutomationProperties.Name="Remove overlay">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                    <TextBlock Text="Remove" />
+                </StackPanel>
+            </Button>
+        </Grid>
     </StackPanel>
 </UserControl>

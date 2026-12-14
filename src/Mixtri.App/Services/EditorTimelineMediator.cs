@@ -128,13 +128,26 @@ internal static class EditorTimelineMediator
     /// preview and export always agree on which overlays a source shows. A no-op when there
     /// is no primary video to resolve the "primary" case against.
     /// </summary>
+    /// <param name="textHiddenOverlayId">
+    /// Overlay being edited in place on the preview: it is still composited (box, background,
+    /// animation) but with blank text, exactly like a slide renders while its text is edited,
+    /// so the live edit box is the only copy of the words on screen.
+    /// </param>
     public static void SyncTextOverlaysToRenderer(
-        TimelineModel model, PreviewRenderer renderer, string? sourceVideoFilePath, string? primaryVideoPath)
+        TimelineModel model, PreviewRenderer renderer, string? sourceVideoFilePath, string? primaryVideoPath,
+        string? textHiddenOverlayId = null)
     {
         var videoFilePath = sourceVideoFilePath ?? primaryVideoPath;
         if (string.IsNullOrEmpty(videoFilePath)) return;
 
-        renderer.UpdateTextOverlays(SegmentFrameComposer.SelectTextOverlays(model, videoFilePath));
+        var overlays = SegmentFrameComposer.SelectTextOverlays(model, videoFilePath);
+        if (textHiddenOverlayId is not null)
+        {
+            int index = overlays.FindIndex(o => o.Id == textHiddenOverlayId);
+            // A single space: empty text would make the renderer skip the overlay entirely.
+            if (index >= 0) overlays[index] = overlays[index] with { Text = " " };
+        }
+        renderer.UpdateTextOverlays(overlays);
     }
 
     /// <summary>

@@ -549,7 +549,8 @@ public sealed partial class EditorPage
     /// A no-op when there is no primary video to resolve the "primary" case against.
     /// </summary>
     private void SyncTextOverlaysToRenderer(PreviewRenderer renderer, string? sourceVideoFilePath) =>
-        EditorTimelineMediator.SyncTextOverlaysToRenderer(ViewModel.Model, renderer, sourceVideoFilePath, PrimaryVideoPath);
+        EditorTimelineMediator.SyncTextOverlaysToRenderer(ViewModel.Model, renderer, sourceVideoFilePath, PrimaryVideoPath,
+            textHiddenOverlayId: _editTarget is OverlayTextEditTarget && _editingTextId is { } editingId ? editingId : null);
 
     /// <summary>
     /// Pushes the cursor anchors that belong to <paramref name="sourceVideoFilePath"/>
@@ -788,6 +789,7 @@ public sealed partial class EditorPage
 
         var global = ProjectService.Instance.CurrentComposition;
         SyncCursorControlsToConfig(SelectedVideoSegment?.CursorStyleOverride ?? global.Cursor);
+        SyncClipSection();
     }
 
     private void OnSegmentMoveRequested(object? sender, (string Id, int TargetIndex) e) =>
@@ -2609,6 +2611,26 @@ public sealed partial class EditorPage
 
         var menu = new MenuFlyout();
         var playhead = Timeline?.PlayheadPosition ?? ViewModel.Model.PlayheadPosition;
+
+        foreach (var (text, glyph, keys, action) in new (string, string, string, Action)[]
+        {
+            ("Cut", "\uE8C6", "Ctrl+X", CutSelection),
+            ("Copy", "\uE8C8", "Ctrl+C", CopySelection),
+            ("Duplicate", "\uF413", "Ctrl+D", DuplicateSelection),
+            ("Paste at Playhead", "\uE77F", "Ctrl+V", PasteAtPlayhead),
+        })
+        {
+            var clipboardItem = new MenuFlyoutItem
+            {
+                Text = text,
+                Icon = new FontIcon { Glyph = glyph },
+                KeyboardAcceleratorTextOverride = keys,
+                IsEnabled = text != "Paste at Playhead" || _timelineClipboard is not null,
+            };
+            clipboardItem.Click += (_, _) => action();
+            menu.Items.Add(clipboardItem);
+        }
+        menu.Items.Add(new MenuFlyoutSeparator());
 
         // Trim to the playhead: the precise, geometry-independent alternative to dragging an
         // edge. This is the only way to trim an edge that sits outside the visible timeline

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="Mixtri_App.Pages.EditorPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -74,13 +74,17 @@
             Modifiers="Control,Shift" />
     </Page.KeyboardAccelerators>
 
-    <Grid AllowDrop="True"
+    <Grid x:Name="EditorRootGrid"
+          AllowDrop="True"
           DragOver="EditorPage_DragOver"
           DragLeave="EditorPage_DragLeave"
-          Drop="EditorPage_Drop">
+          Drop="EditorPage_Drop"
+          SizeChanged="EditorRootGrid_SizeChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <!-- Preview / timeline splitter -->
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -349,9 +353,19 @@
                          Background="Transparent"
                          BorderThickness="0"
                          Padding="0"
+                         MinHeight="0"
+                         MinWidth="0"
                          TextChanged="TextEditBox_TextChanged"
-                         KeyDown="TextEditBox_KeyDown"
-                         LostFocus="TextEditBox_LostFocus" />
+                         PreviewKeyDown="TextEditBox_KeyDown"
+                         LostFocus="TextEditBox_LostFocus">
+                    <!-- WYSIWYG: no focus underline or hover/focus fill, so entering edit mode
+                         changes nothing but the caret. -->
+                    <TextBox.Resources>
+                        <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                    </TextBox.Resources>
+                </TextBox>
             </Canvas>
 
             <!--  Empty state: the editor holds no clips, so the preview area carries the
@@ -408,15 +422,38 @@
                 Grid.Column="1" />
         </Grid>
 
+        <!-- Preview / timeline splitter: drag to trade preview height for timeline height,
+             double-click to return to the self-sizing timeline. Plain XAML, no canvas. -->
+        <controls:SplitterGrip
+            x:Name="TimelineSplitter"
+            Grid.Row="2"
+            Height="6"
+            Background="Transparent"
+            AutomationProperties.Name="Resize timeline"
+            ToolTipService.ToolTip="Drag to resize the timeline. Double-click to reset."
+            PointerEntered="TimelineSplitter_PointerEntered"
+            PointerExited="TimelineSplitter_PointerExited"
+            PointerPressed="TimelineSplitter_PointerPressed"
+            PointerMoved="TimelineSplitter_PointerMoved"
+            PointerReleased="TimelineSplitter_PointerReleased"
+            PointerCaptureLost="TimelineSplitter_PointerCaptureLost"
+            DoubleTapped="TimelineSplitter_DoubleTapped">
+            <Border x:Name="TimelineSplitterPill"
+                    Width="40" Height="3" CornerRadius="1.5"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Opacity="0.35"
+                    Background="{ThemeResource TextFillColorTertiaryBrush}" />
+        </controls:SplitterGrip>
+
         <!-- Editor toolbar -->
         <Grid
-            Grid.Row="2"
-            Padding="8,4"
+            x:Name="EditorToolbar"
+            Grid.Row="3"
+            Padding="6,2"
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="0,1,0,0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -482,6 +519,7 @@
                         <MenuFlyout Placement="Top">
                             <MenuFlyoutItem
                                 Text="Text Slide"
+                                KeyboardAcceleratorTextOverride="Shift+T"
                                 Click="AddTextSlide_Click">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE8D2;" />
@@ -489,6 +527,7 @@
                             </MenuFlyoutItem>
                             <MenuFlyoutItem
                                 Text="Text Overlay"
+                                KeyboardAcceleratorTextOverride="T"
                                 Click="AddTextOverlay_Click"
                                 AutomationProperties.Name="Insert text overlay">
                                 <MenuFlyoutItem.Icon>
@@ -531,16 +570,61 @@
                 </DropDownButton>
             </StackPanel>
 
-            <!-- Speed controls -->
             <StackPanel
-                Grid.Column="2"
+                Grid.Column="1"
+                HorizontalAlignment="Right"
                 Orientation="Horizontal"
-                Spacing="8"
+                Spacing="4"
                 VerticalAlignment="Center">
+
+                <Button
+                    Padding="6,4"
+                    AllowFocusOnInteraction="False"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="TimelineZoomOut_Click"
+                    AutomationProperties.Name="Zoom timeline out (-)"
+                    ToolTipService.ToolTip="Zoom timeline out (-)">
+                    <FontIcon FontSize="14" Glyph="&#xE71F;" />
+                </Button>
+                <Button
+                    Padding="6,4"
+                    AllowFocusOnInteraction="False"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="TimelineZoomToFit_Click"
+                    AutomationProperties.Name="Zoom timeline to fit (Shift+Z)"
+                    ToolTipService.ToolTip="Zoom to fit (Shift+Z)">
+                    <FontIcon FontSize="14" Glyph="&#xE9A6;" />
+                </Button>
+                <Button
+                    Padding="6,4"
+                    AllowFocusOnInteraction="False"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="TimelineZoomIn_Click"
+                    AutomationProperties.Name="Zoom timeline in (=)"
+                    ToolTipService.ToolTip="Zoom timeline in (=)">
+                    <FontIcon FontSize="14" Glyph="&#xE8A3;" />
+                </Button>
+                <!-- IsChecked is synced from settings in InitializeEditorLayout, never set
+                     here (XAML defaults fire Checked during InitializeComponent). -->
+                <ToggleButton
+                    x:Name="TimelineDensityToggle"
+                    Padding="6,4"
+                    AllowFocusOnInteraction="False"
+                    Checked="TimelineDensityToggle_Changed"
+                    Unchecked="TimelineDensityToggle_Changed"
+                    AutomationProperties.Name="Comfortable timeline tracks"
+                    ToolTipService.ToolTip="Taller timeline tracks (Comfortable). Off = Compact, more room for the preview.">
+                    <FontIcon FontSize="14" Glyph="&#xE740;" />
+                </ToggleButton>
+
+                <AppBarSeparator />
 
                 <SplitButton
                     x:Name="SaveProjectButton"
-                    Height="40"
+                    Height="32"
                     Click="SaveProject_Click"
                     ToolTipService.ToolTip="Save project (Ctrl+S). Saves back to the same .mixtri file once it has one.">
                     <StackPanel Orientation="Horizontal" Spacing="4">
@@ -572,7 +656,7 @@
 
                 <Button
                     x:Name="ExportButton"
-                    Height="40"
+                    Height="32"
                     Padding="8,6"
                     Style="{ThemeResource AccentButtonStyle}"
                     ToolTipService.ToolTip="Export recording">
@@ -730,15 +814,12 @@
              to whichever TimelineModel existed when the page was built. Opening a project
              into an already-constructed editor swaps the model, and a OneTime bind kept
              rendering the previous one - blank cursor/zoom/camera tracks. -->
-        <!-- The height is deliberately left unset so the Auto row sizes to the control's
-             own track rows. A fixed height silently clips whichever tracks fall past it
-             (the mic track was already cut off, and adding the text overlay track pushed
-             system audio off too), and it would have to be hand-edited every time a track
-             is added or resized. -->
+        <!-- The height is left unset so the Auto row sizes to the control's own track rows;
+             MaxHeight (EditorPage.Layout) caps it so extra lanes scroll inside the control
+             instead of eating the preview. Dragging the splitter sets an explicit height. -->
         <controls:TimelineControl
             x:Name="Timeline"
-            Grid.Row="3"
-            Margin="0,4,0,0"
+            Grid.Row="4"
             Model="{x:Bind ViewModel.Model, Mode=OneWay}" />
 
         <!-- TeachingTip for first-run editor hints -->
@@ -755,7 +836,7 @@
               visible: it must not eat the DragOver/Drop it exists to advertise.  -->
         <Border x:Name="DropHintOverlay"
                 Grid.Row="1"
-                Grid.RowSpan="3"
+                Grid.RowSpan="4"
                 Visibility="Collapsed"
                 IsHitTestVisible="False"
                 Margin="4"

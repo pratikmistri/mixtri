@@ -187,6 +187,9 @@ public sealed partial class EditorPage
     /// </remarks>
     private void CutSelection()
     {
+        // A real cut: the item goes to the clipboard first, so Ctrl+X then Ctrl+V moves it.
+        CopySelection();
+
         if (ViewModel.Model.Segments.Count > 0)
         {
             DeleteSelection();
