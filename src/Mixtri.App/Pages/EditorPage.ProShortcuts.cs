@@ -116,15 +116,21 @@ public sealed partial class EditorPage
 
     private void AddTextOverlayAtPlayhead(bool beginEdit)
     {
+        // The insert can be a no-op (playhead over a slide or a gap), and a previously selected
+        // overlay must not be mistaken for the new one — so detect creation by id.
+        var before = ViewModel.Model.TextOverlays.Select(o => o.Id).ToHashSet();
         AddTextOverlay_Click(this, new RoutedEventArgs());
-        if (beginEdit && Timeline.SelectedTextOverlayId is not null)
-            BeginInlineTextEditSoon();
+        var created = ViewModel.Model.TextOverlays.FirstOrDefault(o => !before.Contains(o.Id));
+        if (beginEdit && created is not null)
+            BeginInlineTextEditSoon(created.Id);
     }
 
     private void AddTextSlideAtPlayhead(bool beginEdit)
     {
+        var before = ViewModel.Model.Segments.Select(s => s.Id).ToHashSet();
         AddTextSlide_Click(this, new RoutedEventArgs());
-        if (!beginEdit || SelectedTextSlide() is not { } slide) return;
+        var slide = ViewModel.Model.Segments.OfType<TextSlideSegment>().FirstOrDefault(s => !before.Contains(s.Id));
+        if (!beginEdit || slide is null) return;
 
         // The slide starts with its text still animating in; park the playhead where the text
         // is fully shown so the in-place editor has something to sit on.
@@ -132,22 +138,32 @@ public sealed partial class EditorPage
             + TimeSpan.FromMilliseconds(50);
         if (visibleAt >= slide.End) visibleAt = slide.Start + TimeSpan.FromTicks(slide.Duration.Ticks / 2);
         SeekPreviewAndTimeline(visibleAt);
-        BeginInlineTextEditSoon();
+        BeginInlineTextEditSoon(slide.Id);
     }
 
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _pendingInlineEditTimer;
+
     /// <summary>
-    /// Opens the in-place text editor once the preview has laid out the new item, so typing
-    /// immediately replaces the placeholder text (select-all) without another click.
+    /// Opens the in-place text editor on <paramref name="itemId"/> once the preview has laid
+    /// it out, so typing immediately replaces the placeholder text (select-all). One pending
+    /// request at a time, and never re-entered on an edit already in progress: re-entering
+    /// would recapture the half-typed text as the "original" Escape restores.
     /// </summary>
-    private void BeginInlineTextEditSoon()
+    private void BeginInlineTextEditSoon(string itemId)
     {
+        _pendingInlineEditTimer?.Stop();
         var timer = DispatcherQueue.CreateTimer();
+        _pendingInlineEditTimer = timer;
         timer.Interval = TimeSpan.FromMilliseconds(180);
         timer.IsRepeating = false;
         timer.Tick += (t, _) =>
         {
             t.Stop();
-            if (_pageUnloaded || Preview.IsPlaying) return;
+            if (!ReferenceEquals(_pendingInlineEditTimer, t)) return;
+            _pendingInlineEditTimer = null;
+            if (_pageUnloaded || Preview.IsPlaying || _editingTextId is not null) return;
+            // Only the item just created — never whatever else happens to be under the playhead.
+            if (GetActiveEditTargetForNewGesture()?.Id != itemId) return;
             EnterTextEdit();
         };
         timer.Start();

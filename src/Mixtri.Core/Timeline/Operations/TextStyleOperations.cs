@@ -101,10 +101,13 @@ public sealed class ApplyTextOverlayStyleOperation : IEditOperation
 
     public void Undo(TimelineModel model)
     {
+        // Restore only the LOOK onto the live object. Swapping in the snapshot instance would
+        // break the identity other history entries hold (an insert's undo removes by
+        // reference) and would roll back text/timing edited after the paste.
         foreach (var (_, previous) in _previous)
         {
-            int index = model.TextOverlays.FindIndex(o => o.Id == previous.Id);
-            if (index >= 0) model.TextOverlays[index] = previous with { };
+            if (model.TextOverlays.FirstOrDefault(o => o.Id == previous.Id) is { } live)
+                TextStyleTransfer.CopyOverlayStyle(previous, live);
         }
     }
 }
@@ -144,10 +147,11 @@ public sealed class ApplyTextSlideStyleOperation : IEditOperation
 
     public void Undo(TimelineModel model)
     {
+        // See ApplyTextOverlayStyleOperation.Undo: restore the look in place, keep identity.
         foreach (var previous in _previous)
         {
-            int index = model.Segments.FindIndex(s => s.Id == previous.Id);
-            if (index >= 0) model.Segments[index] = previous with { };
+            if (model.Segments.OfType<TextSlideSegment>().FirstOrDefault(s => s.Id == previous.Id) is { } live)
+                TextStyleTransfer.CopySlideStyle(previous, live);
         }
     }
 }

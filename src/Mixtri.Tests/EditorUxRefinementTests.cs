@@ -131,6 +131,31 @@ public sealed class EditorUxRefinementTests
     }
 
     [TestMethod]
+    public void StyleUndo_KeepsObjectIdentity_SoEarlierInsertUndoStillRemovesIt()
+    {
+        var model = TenSecondTimeline();
+        var manager = new UndoRedoManager(model);
+        var slide = new TextSlideSegment { Text = "Title", Duration = TimeSpan.FromSeconds(2) };
+        var source = new TextSlideSegment { FontFamily = "Impact" };
+
+        manager.Execute(new InsertSegmentOnOverlayTrackOperation(slide, TimeSpan.FromSeconds(1)));
+        manager.Execute(new ApplyTextSlideStyleOperation(source, [slide.Id]));
+
+        // A text edit made after the style paste must survive undoing the style.
+        slide.Text = "Edited";
+        manager.Undo();
+        Assert.AreSame(slide, model.Segments.OfType<TextSlideSegment>().Single());
+        Assert.AreEqual("Edited", slide.Text);
+        Assert.AreEqual("Segoe UI", slide.FontFamily);
+
+        manager.Undo();
+        Assert.AreEqual(0, model.Segments.OfType<TextSlideSegment>().Count());
+
+        manager.Redo();
+        Assert.AreEqual(1, model.Segments.OfType<TextSlideSegment>().Count());
+    }
+
+    [TestMethod]
     public void OverlayTextLayout_ScalesTheFontWithFrameHeight_AndInsetsByPadding()
     {
         var overlay = new TextOverlaySegment { FontSize = 42, PaddingScale = 0.35 };

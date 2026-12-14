@@ -617,6 +617,10 @@ public sealed partial class EditorPage
 
     private void OnUndoRedoStateChanged(object? sender, EventArgs e)
     {
+        // Re-subscribed whenever the model (and its UndoRedoManager) is replaced, so this is
+        // where every pane that mirrors model state must be re-synced.
+        SyncClipSection();
+
         // Synchronous, before the deferred resync: any undo-stack change other than the
         // overlay text box opening its own burst ends that burst, so its later keystrokes
         // can never mutate the model under another operation's snapshot.

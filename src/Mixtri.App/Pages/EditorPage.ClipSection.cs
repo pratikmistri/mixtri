@@ -18,7 +18,8 @@ public sealed partial class EditorPage
         var scene = PropertiesPanel.Scene;
         scene.ClipSpeedSegmented.SelectionChanged += ClipSpeed_SelectionChanged;
         scene.ClipAudioToggle.Toggled += ClipAudio_Toggled;
-        ViewModel.UndoRedoManager.StateChanged += (_, _) => SyncClipSection();
+        // Undo/redo resync happens in OnUndoRedoStateChanged, which is re-subscribed to each
+        // new UndoRedoManager when a project is opened.
     }
 
     /// <summary>Shows the Clip section for the selected video clip (hidden otherwise).</summary>

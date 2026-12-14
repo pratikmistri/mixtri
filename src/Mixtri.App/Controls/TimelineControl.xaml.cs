@@ -1414,6 +1414,10 @@ public sealed partial class TimelineControl : UserControl
         set
         {
             if (_selectedZoomKeyframeId == value) return;
+            // Same mutual exclusion as SelectedTextOverlayId: a programmatic selection (paste,
+            // create) must not leave e.g. an audio block selected for Delete to act on.
+            if (value is not null)
+                ClearOtherSelections(SelectionKind.Zoom);
             _selectedZoomKeyframeId = value;
             VideoTrackCanvas?.Invalidate();
         }
@@ -8593,7 +8597,13 @@ public sealed partial class TimelineControl : UserControl
     public string? SelectedCameraSegmentId
     {
         get => _selectedCameraSegmentId;
-        set { _selectedCameraSegmentId = value; CameraTrackCanvas?.Invalidate(); }
+        set
+        {
+            if (value is not null)
+                ClearOtherSelections(SelectionKind.Camera);
+            _selectedCameraSegmentId = value;
+            CameraTrackCanvas?.Invalidate();
+        }
     }
 
     public void ClearCameraSelection()

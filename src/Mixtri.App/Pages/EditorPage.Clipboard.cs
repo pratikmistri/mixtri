@@ -110,6 +110,15 @@ public sealed partial class EditorPage
         var model = ViewModel.Model;
         var playhead = Timeline.PlayheadPosition;
 
+        // After the last clip is deleted (including a Cut of it) the project is closed. Pasting
+        // into that empty editor would create content no project owns — unsaveable, not
+        // exportable and invisible to the unsaved-work guards — so refuse it there.
+        if (Mixtri_App.Services.ProjectService.Instance.CurrentProject is null)
+        {
+            ShowEditorMessage("Open or record a project before pasting.", InfoBarSeverity.Informational);
+            return;
+        }
+
         switch (copy)
         {
             case VideoSegment or TextSlideSegment:

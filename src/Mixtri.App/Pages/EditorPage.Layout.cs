@@ -141,6 +141,10 @@ public sealed partial class EditorPage
         TimelineSplitterPill.Opacity = 0.35;
         if (!double.IsNaN(Timeline.Height))
             EditorLayoutSettings.Instance.TimelineHeight = Timeline.Height;
+
+        // A press without a drag leaves the timeline self-sizing; its cap was lifted on
+        // press and must come back, or extra lanes would squeeze the preview again.
+        ApplyTimelineHeightLimits();
     }
 
     private void TimelineSplitter_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
