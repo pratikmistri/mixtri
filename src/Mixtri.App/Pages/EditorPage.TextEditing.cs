@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Text;
@@ -63,6 +63,34 @@ public sealed partial class EditorPage
     /// its pane controls (or hides the pane entirely if the overlay no longer exists), then
     /// reveals the pane. Mirrors <see cref="SyncCameraSegmentUI"/>/<see cref="ShowTextSlidePanel"/>.
     /// </summary>
+    /// <summary>
+    /// Sets the summaries on the overlay pane's collapsible sections, so a collapsed group
+    /// still says what it holds (Placement: "Bottom center", Background: "Solid · 55%")
+    /// without having to open it.
+    /// </summary>
+    private void UpdateOverlaySectionSummaries(TextOverlaySegment overlay)
+    {
+        var view = PropertiesPanel.TextOverlay;
+        view.OverlayPlacementSection.Summary = overlay.Anchor == TextOverlayAnchor.Custom
+            ? "Custom"
+            : SplitWords(overlay.Anchor.ToString());
+        view.OverlayBackgroundSection.Summary = overlay.Background switch
+        {
+            TextOverlayBackground.None => "None",
+            TextOverlayBackground.Solid => $"Solid · {overlay.BackgroundOpacity * 100:0}%",
+            TextOverlayBackground.Blur => "Frosted blur",
+            TextOverlayBackground.GradientScrim => "Gradient scrim",
+            TextOverlayBackground.OutlineShadow => "Outline & shadow",
+            TextOverlayBackground.AccentBar => "Accent bar",
+            _ => overlay.Background.ToString(),
+        };
+
+        static string SplitWords(string pascal) =>
+            System.Text.RegularExpressions.Regex.Replace(pascal, "(?<=[a-z])(?=[A-Z])", " ").ToLowerInvariant() is { Length: > 0 } s
+                ? char.ToUpperInvariant(s[0]) + s[1..]
+                : pascal;
+    }
+
     private void SyncTextOverlayUI(string? overlayId, bool reveal = true)
     {
         if (OverlayTextBox is null) return;
@@ -78,6 +106,7 @@ public sealed partial class EditorPage
         }
 
         BuildOverlayPresetsIfNeeded();
+        UpdateOverlaySectionSummaries(overlay);
 
         _suppressOverlayEvents = true;
         try
@@ -1667,7 +1696,7 @@ public sealed partial class EditorPage
 
             var preview = new Border
             {
-                Width = 92, Height = 52,
+                Width = 78, Height = 44,
                 CornerRadius = new CornerRadius(4),
                 Background = background,
                 Child = new TextBlock
@@ -1682,7 +1711,7 @@ public sealed partial class EditorPage
                     Margin = new Thickness(10, 0, 10, 0),
                 },
             };
-            var tile = new StackPanel { Width = 92, Spacing = 4, Tag = preset };
+            var tile = new StackPanel { Width = 78, Spacing = 4, Tag = preset };
             tile.Children.Add(preview);
             tile.Children.Add(new TextBlock { Text = preset.Name, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center });
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, preset.Name);
@@ -1690,10 +1719,10 @@ public sealed partial class EditorPage
             SlideAppearancePresets.Items.Add(tile);
         }
 
-        var custom = new StackPanel { Width = 92, Spacing = 4 };
+        var custom = new StackPanel { Width = 78, Spacing = 4 };
         custom.Children.Add(new Border
         {
-            Width = 92, Height = 52, CornerRadius = new CornerRadius(4),
+            Width = 78, Height = 44, CornerRadius = new CornerRadius(4),
             Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorDefaultBrush"],
             Child = new FontIcon { Glyph = "\uE713", FontSize = 22 },
         });
@@ -1708,8 +1737,32 @@ public sealed partial class EditorPage
         var preset = TextSlidePresets.Selected(slide);
         SlideAppearancePresets.SelectedItem = SlideAppearancePresets.Items.OfType<StackPanel>()
             .FirstOrDefault(item => ReferenceEquals(item.Tag, preset));
-        PropertiesPanel.TextSlide.SlideCustomAppearancePanel.Visibility =
-            preset is null ? Visibility.Visible : Visibility.Collapsed;
+
+        // Typography is always shown now; a slide that started from a style and was then
+        // edited offers a one-click way back to that style instead.
+        PropertiesPanel.TextSlide.SlideResetStyleButton.Visibility =
+            preset is null && OriginalSlidePreset(slide) is not null ? Visibility.Visible : Visibility.Collapsed;
+        PropertiesPanel.TextSlide.SlideBackgroundSection.Summary = slide.BackgroundType switch
+        {
+            SlideBackgroundType.Solid => $"Solid · {slide.BackgroundColor}",
+            SlideBackgroundType.Gradient => "Gradient",
+            SlideBackgroundType.Image => "Image",
+            _ => slide.BackgroundType.ToString(),
+        };
+        PropertiesPanel.TextSlide.SlideTimingSection.Summary =
+            $"{slide.ResolveTextInStart().TotalSeconds:0.0}s – {slide.ResolveTextOutEnd().TotalSeconds:0.0}s";
+    }
+
+    private static TextSlidePreset? OriginalSlidePreset(TextSlideSegment slide) =>
+        slide.AppearancePresetId is { } id ? TextSlidePresets.All.FirstOrDefault(p => p.Id == id) : null;
+
+    private void SlideResetStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedSlide() is not { } slide || OriginalSlidePreset(slide) is not { } preset) return;
+        _slideTextWindowDebouncer?.Flush();
+        ViewModel.UndoRedoManager.Execute(new ApplyTextSlidePresetOperation(slide.Id, preset));
+        ShowTextSlidePanel(slide);
+        RefreshSlidePreview();
     }
 
     private void SlideAppearancePreset_Click(object sender, ItemClickEventArgs e)
@@ -1876,6 +1929,20 @@ public sealed partial class EditorPage
     }
 
     /// <summary>
+    /// Commits an in-progress in-place edit only when it belongs to a text SLIDE. Used by
+    /// the video-frame render paths: a slide cannot be on screen over video, but a text
+    /// OVERLAY being edited is — and typing in it schedules exactly such a re-render
+    /// (ScheduleOverlayPreviewRefresh), so committing every edit there ended the overlay
+    /// edit a few keystrokes in and dropped focus. Whether the overlay is still on screen
+    /// is decided by UpdateOverlayEditPreview, which hides (and commits) when it is not.
+    /// </summary>
+    private void CommitActiveSlideTextEditIfAny()
+    {
+        if (_editingTextId is not null && _editTarget is SlideTextEditTarget)
+            CommitTextEdit();
+    }
+
+    /// <summary>
     /// Shows and positions the shared text-edit overlay over whatever <see cref="GetActiveEditTarget"/>
     /// currently resolves to. Hidden during playback or zoom-region edit mode. Safe to call
     /// from any thread.
@@ -1937,34 +2004,57 @@ public sealed partial class EditorPage
         TextEditRegion.Width = w;
         TextEditRegion.Height = h;
 
-        Canvas.SetLeft(TextEditBox, left);
-        Canvas.SetTop(TextEditBox, top);
-        TextEditBox.Width = w;
-        TextEditBox.Height = h;
-
         PositionTextBoxHandles(target, left, top, w, h);
 
-        // Match the target's text styling so editing looks WYSIWYG.
-        double fontSize = Math.Max(8, target.FontSize * scaleY);
+        // The edit box follows where the renderer actually draws the WORDS (which for an
+        // overlay is a padded, vertically-centred area at a frame-scaled font size), not the
+        // drag region — otherwise entering edit mode shrinks and shifts the text.
+        var (area, fontSizePx, centerVertically) = target.EditLayout(_previewFrameW, _previewFrameH);
+        double editLeft = layout.X + area.X * scaleX;
+        double editTop = layout.Y + area.Y * scaleY;
+        double editW = Math.Max(1, area.Width * scaleX);
+        double editH = Math.Max(1, area.Height * scaleY);
+
+        // Match the target's text styling so editing looks WYSIWYG. Applied BEFORE the box
+        // is measured below, since its height depends on the font.
+        double fontSize = Math.Max(4, fontSizePx * scaleY);
         var style = (target.FontFamily, fontSize, target.IsBold, target.IsItalic,
             target.TextColor, target.TextAlignment);
-        if (_textEditStyle == style)
-            return;
-        _textEditStyle = style;
-
-        TextEditBox.FontSize = fontSize;
-        TextEditBox.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(target.FontFamily);
-        TextEditBox.FontWeight = target.IsBold
-            ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
-        TextEditBox.FontStyle = target.IsItalic
-            ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal;
-        TextEditBox.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(ParseHexColor(target.TextColor));
-        TextEditBox.TextAlignment = target.TextAlignment switch
+        if (_textEditStyle != style)
         {
-            SlideTextAlignment.Left => TextAlignment.Left,
-            SlideTextAlignment.Right => TextAlignment.Right,
-            _ => TextAlignment.Center,
-        };
+            _textEditStyle = style;
+            TextEditBox.FontSize = fontSize;
+            TextEditBox.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(target.FontFamily);
+            TextEditBox.FontWeight = target.IsBold
+                ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
+            TextEditBox.FontStyle = target.IsItalic
+                ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal;
+            TextEditBox.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(ParseHexColor(target.TextColor));
+            TextEditBox.TextAlignment = target.TextAlignment switch
+            {
+                SlideTextAlignment.Left => TextAlignment.Left,
+                SlideTextAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Center,
+            };
+        }
+
+        TextEditBox.Width = editW;
+        if (centerVertically && TextEditBox.Visibility == Visibility.Visible)
+        {
+            // Hug the wrapped text and centre it in the area, like the renderer's
+            // CanvasVerticalAlignment.Center; never taller than the area itself.
+            TextEditBox.Height = double.NaN;
+            TextEditBox.Measure(new Size(editW, double.PositiveInfinity));
+            double textH = Math.Min(TextEditBox.DesiredSize.Height, editH);
+            TextEditBox.Height = textH;
+            editTop += (editH - textH) / 2;
+        }
+        else
+        {
+            TextEditBox.Height = editH;
+        }
+        Canvas.SetLeft(TextEditBox, editLeft);
+        Canvas.SetTop(TextEditBox, editTop);
     }
 
     /// <summary>
@@ -2384,6 +2474,7 @@ public sealed partial class EditorPage
         TextEditBox.Visibility = Visibility.Visible;
         _textEditOriginalText = target.Text;
         TextEditBox.Text = target.Text;
+        PositionTextEditControls(target);
         TextEditBox.Focus(FocusState.Programmatic);
         TextEditBox.SelectAll();
 
@@ -2537,6 +2628,14 @@ public sealed partial class EditorPage
         /// <summary>The text box, in frame pixels, for a canvas of the given size.</summary>
         Rect ComputeRect(int frameWidth, int frameHeight);
 
+        /// <summary>
+        /// Where the in-place edit box's TEXT goes, in frame pixels, the font size the text
+        /// is rendered at (frame pixels), and whether the renderer centres it vertically in
+        /// that area. Must mirror the renderer exactly so entering edit mode neither resizes
+        /// nor moves the words.
+        /// </summary>
+        (Rect TextArea, double FontSizePx, bool CenterVertically) EditLayout(int frameWidth, int frameHeight);
+
         /// <summary>Called once when WYSIWYG editing begins (after <see cref="Text"/> has
         /// been read into the edit box, before any keystroke).</summary>
         void BeginTextEdit();
@@ -2640,6 +2739,10 @@ public sealed partial class EditorPage
 
         public Rect ComputeRect(int frameWidth, int frameHeight) =>
             Segment is { } s ? TextSlideRenderer.ComputeTextRect(s, frameWidth, frameHeight) : default;
+
+        // Slides draw at their raw FontSize inside a rect that already hugs the text.
+        public (Rect TextArea, double FontSizePx, bool CenterVertically) EditLayout(int frameWidth, int frameHeight) =>
+            (ComputeRect(frameWidth, frameHeight), FontSize, false);
 
         public void BeginTextEdit() => _page.RefreshSlidePreview();
 
@@ -2745,11 +2848,18 @@ public sealed partial class EditorPage
         public Rect ComputeRect(int frameWidth, int frameHeight) =>
             Segment is { } o ? o.ComputeBox(frameWidth, frameHeight) : default;
 
-        // Overlays render via the always-on compositor, which has no drawText-suppression
-        // switch the way slides do — see this feature's completion report for the known
-        // cosmetic follow-up (the rendered overlay text can show through under the edit box
-        // while WYSIWYG editing). Nothing to do here.
-        public void BeginTextEdit() { }
+        // The renderer scales the font to the frame height and centres it in the padded box
+        // (TextOverlayRenderer.ComputeTextLayout); the box itself only bounds the drag region.
+        public (Rect TextArea, double FontSizePx, bool CenterVertically) EditLayout(int frameWidth, int frameHeight)
+        {
+            if (Segment is not { } o) return (default, FontSize, true);
+            var (_, textRect, fontSize) = TextOverlayRenderer.ComputeTextLayout(o, frameWidth, frameHeight);
+            return (textRect, fontSize, true);
+        }
+
+        // Re-sync the compositor so the overlay's own text is blanked under the edit box
+        // (see SyncTextOverlaysToRenderer) — slides do the same via drawText.
+        public void BeginTextEdit() => _page.RefreshOverlayPreview();
 
         public void PrepareForDrag()
         {

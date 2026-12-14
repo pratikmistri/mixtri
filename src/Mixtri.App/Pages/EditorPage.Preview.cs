@@ -1274,8 +1274,9 @@ public sealed partial class EditorPage
                 // commit any in-place slide edit and drop the stale slide id — but don't
                 // collapse the shared canvas outright, since the selected text overlay (if
                 // any) may be visible right here; UpdateOverlayEditPreview below decides
-                // that once the frame is actually composed.
-                CommitActiveTextEditIfAny();
+                // that once the frame is actually composed. An OVERLAY edit must survive
+                // this render: typing in it is what scheduled it.
+                CommitActiveSlideTextEditIfAny();
                 _previewSlideId = null;
 
                 // Map the playhead within this video segment to its source time
@@ -1304,7 +1305,7 @@ public sealed partial class EditorPage
             }
         }
 
-        CommitActiveTextEditIfAny();
+        CommitActiveSlideTextEditIfAny();
         _previewSlideId = null;
         // Legacy path: map output (playhead) time to source time
         TimeSpan sourcePosition = MapToSourceTime(position);

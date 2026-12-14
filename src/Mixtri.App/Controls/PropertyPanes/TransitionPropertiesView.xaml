@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <UserControl
     x:Class="Mixtri_App.Controls.PropertyPanes.TransitionPropertiesView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -90,6 +90,7 @@
         <Button
             x:Name="ApplyTransitionToAllButton"
             x:FieldModifier="public"
+            Visibility="Collapsed"
             HorizontalAlignment="Stretch"
             ToolTipService.ToolTip="Apply this type, duration and easing to every boundary on the timeline"
             AutomationProperties.Name="Apply to all boundaries">

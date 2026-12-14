@@ -189,6 +189,39 @@ public class TextOverlayRenderer : IDisposable
 
     // ─────────────────────────── Geometry ───────────────────────────
 
+    /// <summary>
+    /// Where an overlay's text is laid out in a <paramref name="width"/>×<paramref name="height"/>
+    /// frame: its box, the padded text area inside it (text is wrapped to its width and
+    /// centred vertically in it) and the font size in frame pixels. The single source of
+    /// truth for both this renderer and the editor's in-place text box, so editing on the
+    /// preview shows the words at exactly the size and place they render.
+    /// </summary>
+    /// <remarks>
+    /// The box is an explicit rectangle (see TextOverlaySegment.ComputeBox) rather than
+    /// something sized to the measured text: the user sets it directly with the preview's
+    /// resize handles, so wrapping and overflow are predictable — and because the geometry
+    /// is pure arithmetic, the editor's interactive region is guaranteed to line up with
+    /// what is drawn here instead of drifting apart through a second text measurement.
+    /// </remarks>
+    public static (Rect Box, Rect TextRect, float FontSize) ComputeTextLayout(
+        TextOverlaySegment overlay, int width, int height)
+    {
+        float fontSize = (float)Math.Max(1.0, overlay.FontSize * (height / ReferenceHeight));
+        var box = overlay.ComputeBox(width, height);
+        if (box.Width <= 0 || box.Height <= 0)
+            return (box, box, fontSize);
+
+        double padding = overlay.PaddingScale * fontSize;
+        // Never let padding eat the whole box when it is small relative to the font.
+        padding = Math.Min(padding, Math.Min(box.Width, box.Height) / 3.0);
+
+        var textRect = new Rect(
+            box.X + padding, box.Y + padding,
+            Math.Max(1.0, box.Width - padding * 2),
+            Math.Max(1.0, box.Height - padding * 2));
+        return (box, textRect, fontSize);
+    }
+
     private void RenderOverlay(
         CanvasRenderTarget target, TextOverlaySegment overlay, TimeSpan sourceTime, int width, int height)
     {
@@ -204,7 +237,6 @@ public class TextOverlayRenderer : IDisposable
             return;
 
         float fontScale = (float)(height / ReferenceHeight);
-        float scaledFontSize = (float)Math.Max(1.0, overlay.FontSize * fontScale);
         double scaledCornerRadius = Math.Max(0.0, overlay.CornerRadius * fontScale);
         double scaledOutlineWidth = Math.Max(0.0, overlay.OutlineWidth * fontScale);
         double scaledAccentThickness = Math.Max(1.0, overlay.AccentThickness * fontScale);
@@ -212,23 +244,9 @@ public class TextOverlayRenderer : IDisposable
 
         var hAlign = ToCanvasAlignment(overlay.TextAlignment);
 
-        // The box is an explicit rectangle (see TextOverlaySegment.ComputeBox) rather than
-        // something sized to the measured text: the user sets it directly with the preview's
-        // resize handles, so wrapping and overflow are predictable — and because the geometry
-        // is pure arithmetic, the editor's interactive region is guaranteed to line up with
-        // what is drawn here instead of drifting apart through a second text measurement.
-        var box = overlay.ComputeBox(width, height);
+        var (box, textRect, scaledFontSize) = ComputeTextLayout(overlay, width, height);
         if (box.Width <= 0 || box.Height <= 0)
             return;
-
-        double padding = overlay.PaddingScale * scaledFontSize;
-        // Never let padding eat the whole box when it is small relative to the font.
-        padding = Math.Min(padding, Math.Min(box.Width, box.Height) / 3.0);
-
-        var textRect = new Rect(
-            box.X + padding, box.Y + padding,
-            Math.Max(1.0, box.Width - padding * 2),
-            Math.Max(1.0, box.Height - padding * 2));
 
         var cache = GetOrCreateOverlayCache(overlay, hAlign, scaledFontSize, textRect.Width, width, height);
 

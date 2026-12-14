@@ -711,15 +711,98 @@ public sealed partial class TimelineControl : UserControl
     // Natural heights of the tracks that are only shown when the recording actually has
     // data for them. Kept here rather than read back from the RowDefinition because a
     // collapsed row's height is zeroed, so the original value would be lost.
-    private const double CameraRowHeight = 44;
-    private const double AudioRowHeight = 40;
-    private const double MicRowHeight = 40;
+    //
+    // Every lane height, padding and gap comes from ONE TimelineLayoutMetrics instance, so the
+    // XAML rows, the canvas drawing and the hit testing always agree — including right after
+    // the user flips between Compact and Comfortable density.
+    private TimelineLayoutMetrics _metrics = TimelineLayoutMetrics.Compact;
+
+    /// <summary>Current lane density. Setting it re-lays out every lane and repaints.</summary>
+    public TimelineDensity Density
+    {
+        get => _metrics.Density;
+        set
+        {
+            var next = TimelineLayoutMetrics.For(value);
+            if (ReferenceEquals(next, _metrics)) return;
+
+            // Never change lane geometry under a live gesture: drags store pixel positions
+            // against the current layout (drag-gesture playbook).
+            if (_dragMode != DragMode.None) return;
+
+            _metrics = next;
+            ApplyMetrics();
+        }
+    }
+
+    /// <summary>Raised after the lane geometry changed (density switch or lane growth).</summary>
+    public event EventHandler? LayoutMetricsChanged;
+
+    /// <summary>
+    /// Pushes the current metrics into the XAML rows the canvases sit in, then repaints. The
+    /// optional rows are re-applied by <see cref="UpdateTrackVisibility"/> from the same
+    /// metrics, so nothing keeps a stale height.
+    /// </summary>
+    private void ApplyMetrics()
+    {
+        if (RulerRow is not null)
+            RulerRow.Height = new GridLength(_metrics.RulerHeight);
+
+        _cursorRibbonCache.Clear();
+        InvalidateLayoutCaches();
+        InvalidateAllCanvases();
+        LayoutMetricsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Fits the whole timeline into view horizontally (zoom 1, scroll 0).
+    /// </summary>
+    public void ZoomToFit()
+    {
+        var model = Model;
+        if (model is null || _dragMode != DragMode.None) return;
+        model.ZoomLevel = 1.0;
+        model.ScrollOffset = 0;
+        InvalidateAll();
+    }
+
+    /// <summary>
+    /// Zooms the timeline in or out by one keyboard step, anchored on the playhead so the
+    /// edit point stays in view.
+    /// </summary>
+    public void ZoomStep(bool zoomIn)
+    {
+        var model = Model;
+        if (model is null || _dragMode != DragMode.None) return;
+
+        double oldZoom = model.ZoomLevel;
+        double newZoom = Math.Clamp(oldZoom * (zoomIn ? KeyboardZoomStepFactor : 1 / KeyboardZoomStepFactor),
+            MinTimelineZoom, MaxTimelineZoom);
+        if (Math.Abs(newZoom - oldZoom) < 1e-9) return;
+
+        double rulerWidth = TimeRulerCanvas?.ActualWidth ?? 0;
+        double anchorX = TimeToX(model.PlayheadPosition);
+        if (rulerWidth > TrackContentInset * 2)
+            anchorX = Math.Clamp(anchorX, TrackContentInset, rulerWidth - TrackContentInset);
+
+        double anchoredScroll = TimeCoordinateConverter.ScrollOffsetForZoomAnchor(
+            model, anchorX, newZoom, rulerWidth, ActualWidth);
+        model.ZoomLevel = newZoom;
+        model.ScrollOffset = TimeCoordinateConverter.ClampScrollOffset(model, anchoredScroll);
+        InvalidateAll();
+    }
+
+    private const double KeyboardZoomStepFactor = 1.5;
+
+    private double CameraRowHeight => _metrics.CameraRowHeight;
+    private double AudioRowHeight => _metrics.AudioRowHeight;
+    private double MicRowHeight => _metrics.MicRowHeight;
 
     // The inserted-audio lanes size themselves from their stacked sub-row count instead of a
     // fixed height — see LayoutInsertedAudioRows and InsertedAudioSubRowHeight.
 
-    private const double BaseVideoTrackHeight = 80;
-    private const double OverlayVideoTrackHeight = 44;
+    private double BaseVideoTrackHeight => _metrics.BaseVideoTrackHeight;
+    private double OverlayVideoTrackHeight => _metrics.OverlayVideoTrackHeight;
 
     // ── Per-track band group (video + zoom + cursor) ──
     //
@@ -737,8 +820,8 @@ public sealed partial class TimelineControl : UserControl
     // The bands are deliberately compact: the compaction more than pays for the duplication up
     // to three tracks, and the cursor band is a movement-density ribbon rather than the old
     // dual X/Y plot, which was never legible at this height and was never hit-testable either.
-    private const double ZoomBandHeight = 28;
-    private const double CursorBandHeight = 20;
+    private double ZoomBandHeight => _metrics.ZoomBandHeight;
+    private double CursorBandHeight => _metrics.CursorBandHeight;
 
     /// <summary>
     /// Strip along the TOP of the cursor band reserved for click markers, so the movement
@@ -751,7 +834,7 @@ public sealed partial class TimelineControl : UserControl
     /// a burst of movement. Giving each its own rail means neither can hide the other at any
     /// density.
     /// </remarks>
-    private const float CursorClickRailHeight = 7f;
+    private float CursorClickRailHeight => _metrics.CursorClickRailHeight;
 
     /// <summary>
     /// Blank space between two adjacent track groups.
@@ -762,7 +845,7 @@ public sealed partial class TimelineControl : UserControl
     /// the track they belong to. The gap is part of the row PITCH, not of any band: it belongs
     /// to no track, so nothing is drawn in it and a press there hit-tests nothing.
     /// </remarks>
-    private const float TrackGroupGap = 7f;
+    private float TrackGroupGap => _metrics.TrackGroupGap;
 
     /// <summary>
     /// Height of a peer track group. Also the height the drop-hint lane opens to.
@@ -772,7 +855,7 @@ public sealed partial class TimelineControl : UserControl
     /// why group offsets are summed rather than multiplied by this constant. Vertical spacing
     /// between groups is <see cref="TrackRowPitch"/>, which adds <see cref="TrackGroupGap"/>.
     /// </remarks>
-    private const double OverlayTrackGroupHeight = OverlayVideoTrackHeight + ZoomBandHeight + CursorBandHeight;
+    private double OverlayTrackGroupHeight => _metrics.OverlayTrackGroupHeight;
 
     /// <summary>
     /// Vertical distance from one peer group's top to the next one's — the group plus the gap
@@ -780,7 +863,7 @@ public sealed partial class TimelineControl : UserControl
     /// (<see cref="ResolveDragTrackIndex"/>): using the bare group height would make the drag
     /// reach a lane before the pointer had actually crossed into it.
     /// </summary>
-    private const double TrackRowPitch = OverlayTrackGroupHeight + TrackGroupGap;
+    private double TrackRowPitch => _metrics.TrackRowPitch;
 
     /// <summary>
     /// The three horizontal bands a single video track's group is divided into, top to bottom.
@@ -839,6 +922,18 @@ public sealed partial class TimelineControl : UserControl
         ApplyTrackVisibility(CameraRow, CameraTrackLabel, CameraTrackCanvas, hasCamera, CameraRowHeight);
         ApplyTrackVisibility(AudioRow, AudioTrackLabel, AudioTrackCanvas, hasSystemAudio, AudioRowHeight);
         ApplyTrackVisibility(MicRow, MicTrackLabel, MicTrackCanvas, hasMicAudio, MicRowHeight);
+
+        // The text lane is an authoring surface, so it never disappears — but while it holds
+        // nothing it shrinks to a slim strip (still double-click / drag-to-create) instead of
+        // spending a full lane on empty space. It is not resized mid-gesture: a drag-create on
+        // the slim strip keeps it slim until the overlay exists and the next layout grows it.
+        if (TextRow is not null && _dragMode != DragMode.TextOverlayCreate)
+        {
+            bool hasTextOverlays = model is not null && model.TextOverlays.Count > 0;
+            var textHeight = new GridLength(hasTextOverlays ? _metrics.TextRowHeight : _metrics.EmptyTextRowHeight);
+            if (TextRow.Height != textHeight)
+                TextRow.Height = textHeight;
+        }
 
         // Unlike the tracks above, these visualise what the user INSERTED rather than what
         // was recorded, so they are keyed off the lane items the host publishes. Each kind
@@ -1319,6 +1414,10 @@ public sealed partial class TimelineControl : UserControl
         set
         {
             if (_selectedZoomKeyframeId == value) return;
+            // Same mutual exclusion as SelectedTextOverlayId: a programmatic selection (paste,
+            // create) must not leave e.g. an audio block selected for Delete to act on.
+            if (value is not null)
+                ClearOtherSelections(SelectionKind.Zoom);
             _selectedZoomKeyframeId = value;
             VideoTrackCanvas?.Invalidate();
         }
@@ -1729,8 +1828,8 @@ public sealed partial class TimelineControl : UserControl
     // --- Video Track ---
 
     private const float VideoClipCornerRadius = 6;
-    private const float BaseVideoTrackVerticalPadding = 14f;
-    private const float OverlayVideoTrackVerticalPadding = 6f;
+    private float BaseVideoTrackVerticalPadding => _metrics.BaseVideoTrackPadding;
+    private float OverlayVideoTrackVerticalPadding => _metrics.OverlayVideoTrackPadding;
 
     private void VideoTrackCanvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
@@ -3505,7 +3604,7 @@ public sealed partial class TimelineControl : UserControl
     /// <summary>
     /// Inset of a zoom chip inside its band.
     /// </summary>
-    private const float ZoomSegmentVerticalPadding = 4;
+    private float ZoomSegmentVerticalPadding => _metrics.ZoomChipPadding;
 
     /// <summary>
     /// Which track's zoom band a keyframe belongs in: the track of the segment that owns it.
@@ -4519,6 +4618,8 @@ public sealed partial class TimelineControl : UserControl
 
         // Show context menu
         var menu = new MenuFlyout();
+        AppendClipboardItems(menu);
+        menu.Items.Add(new MenuFlyoutSeparator());
         var removeItem = new MenuFlyoutItem
         {
             Text = "Remove Zoom Segment",
@@ -4887,7 +4988,7 @@ public sealed partial class TimelineControl : UserControl
     private int _musicSubRowCount = 1;
 
     /// <summary>Height of one stacked sub-row within an inserted-audio lane.</summary>
-    private const double InsertedAudioSubRowHeight = 30;
+    private double InsertedAudioSubRowHeight => _metrics.InsertedAudioSubRowHeight;
 
     /// <summary>
     /// Most sub-rows a lane will grow to. Past this, blocks share the last row again — an
@@ -5018,7 +5119,7 @@ public sealed partial class TimelineControl : UserControl
     private TimeSpan _audioTrackDragOriginalEnd;
 
     /// <summary>Vertical inset of a block within its lane.</summary>
-    private const float InsertedAudioVerticalPadding = 4f;
+    private float InsertedAudioVerticalPadding => _metrics.InsertedAudioPadding;
 
     /// <summary>
     /// Grab zone for an inserted block's trim edges. Wider than
@@ -5150,7 +5251,7 @@ public sealed partial class TimelineControl : UserControl
     }
 
     /// <summary>Top and height of one stacked sub-row's drawable band.</summary>
-    private static (float Y, float Height) SubRowBounds(int row)
+    private (float Y, float Height) SubRowBounds(int row)
     {
         float top = (float)(row * InsertedAudioSubRowHeight) + InsertedAudioVerticalPadding;
         float height = (float)InsertedAudioSubRowHeight - InsertedAudioVerticalPadding * 2;
@@ -8101,7 +8202,8 @@ public sealed partial class TimelineControl : UserControl
 
         HitTestSegment(model, pos.X, pos.Y, out var segmentId);
         if (segmentId is null) return;
-        if (model.Segments.OfType<VideoSegment>().FirstOrDefault(v => v.Id == segmentId) is not { } video) return;
+        var hitSegment = model.Segments.FirstOrDefault(s => s.Id == segmentId);
+        if (hitSegment is not VideoSegment and not TextSlideSegment) return;
 
         // Select the right-clicked segment first, so the menu visibly acts on the block the
         // user aimed at and the properties pane follows — same contract as the left-click
@@ -8115,7 +8217,16 @@ public sealed partial class TimelineControl : UserControl
         VideoTrackCanvas?.Invalidate();
         InvalidateAudioLanes();
 
-        ShowVideoSegmentContextMenu(canvas, pos, video);
+        if (hitSegment is VideoSegment video)
+        {
+            ShowVideoSegmentContextMenu(canvas, pos, video);
+        }
+        else
+        {
+            // Text slides had no menu at all; give them the same clipboard + delete verbs.
+            ShowRemoveMenu(canvas, pos, "Delete Text Slide",
+                () => SegmentDeleteRequested?.Invoke(this, hitSegment.Id));
+        }
     }
 
     /// <summary>Playback speeds offered by the video segment context menu.</summary>
@@ -8178,6 +8289,8 @@ public sealed partial class TimelineControl : UserControl
         };
         splitItem.Click += (_, _) => SegmentSplitRequested?.Invoke(this, EventArgs.Empty);
         menu.Items.Add(splitItem);
+
+        AppendClipboardItems(menu);
 
         var deleteItem = new MenuFlyoutItem
         {
@@ -8469,7 +8582,7 @@ public sealed partial class TimelineControl : UserControl
     // Camera segments are positioned in SOURCE time (like zoom), mapped to X via
     // SourceTimeToX so they stay aligned with the recording after reorder/trim.
 
-    private const float CameraSegmentVerticalPadding = 6f;
+    private float CameraSegmentVerticalPadding => _metrics.LaneBlockPadding;
 
     private string? _selectedCameraSegmentId;
     private double _cameraDragStartX = double.NaN;
@@ -8484,7 +8597,13 @@ public sealed partial class TimelineControl : UserControl
     public string? SelectedCameraSegmentId
     {
         get => _selectedCameraSegmentId;
-        set { _selectedCameraSegmentId = value; CameraTrackCanvas?.Invalidate(); }
+        set
+        {
+            if (value is not null)
+                ClearOtherSelections(SelectionKind.Camera);
+            _selectedCameraSegmentId = value;
+            CameraTrackCanvas?.Invalidate();
+        }
     }
 
     public void ClearCameraSelection()
@@ -8843,9 +8962,11 @@ public sealed partial class TimelineControl : UserControl
     }
 
     /// <summary>Opens a one-item "Remove" context menu at <paramref name="pos"/>.</summary>
-    private static void ShowRemoveMenu(FrameworkElement target, Point pos, string text, Action onRemove)
+    private void ShowRemoveMenu(FrameworkElement target, Point pos, string text, Action onRemove)
     {
         var menu = new MenuFlyout();
+        AppendClipboardItems(menu);
+        menu.Items.Add(new MenuFlyoutSeparator());
         var removeItem = new MenuFlyoutItem
         {
             Text = text,
@@ -8854,6 +8975,40 @@ public sealed partial class TimelineControl : UserControl
         removeItem.Click += (_, _) => onRemove();
         menu.Items.Add(removeItem);
         menu.ShowAt(target, pos);
+    }
+
+    /// <summary>Clipboard verbs the context menus offer; the host owns the edit.</summary>
+    public enum ClipboardCommand { Cut, Copy, Paste, Duplicate }
+
+    /// <summary>Raised by a context menu's Cut / Copy / Paste / Duplicate for the selected item.</summary>
+    public event EventHandler<ClipboardCommand>? ClipboardCommandRequested;
+
+    /// <summary>Whether the host has something to paste (enables the menus' Paste entry).</summary>
+    public bool CanPaste { get; set; }
+
+    /// <summary>
+    /// Adds Cut / Copy / Duplicate / Paste (with their shortcuts) to a context menu. Every
+    /// right-tap path selects the item it opened on first, so these act on that item.
+    /// </summary>
+    private void AppendClipboardItems(MenuFlyout menu)
+    {
+        Add("Cut", "\uE8C6", "Ctrl+X", ClipboardCommand.Cut, true);
+        Add("Copy", "\uE8C8", "Ctrl+C", ClipboardCommand.Copy, true);
+        Add("Duplicate", "\uF413", "Ctrl+D", ClipboardCommand.Duplicate, true);
+        Add("Paste at Playhead", "\uE77F", "Ctrl+V", ClipboardCommand.Paste, CanPaste);
+
+        void Add(string text, string glyph, string keys, ClipboardCommand command, bool enabled)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = text,
+                Icon = new FontIcon { Glyph = glyph },
+                KeyboardAcceleratorTextOverride = keys,
+                IsEnabled = enabled,
+            };
+            item.Click += (_, _) => ClipboardCommandRequested?.Invoke(this, command);
+            menu.Items.Add(item);
+        }
     }
 
     // ─────────────────────────── Text Overlay Track ───────────────────────────
@@ -8868,7 +9023,7 @@ public sealed partial class TimelineControl : UserControl
     // zoom track's OwningSegmentForKeyframe/ZoomKeyframeTimeToX rather than the camera
     // track's SourceTimeToX/XToPrimarySourceTime.
 
-    private const float TextOverlayVerticalPadding = 6f;
+    private float TextOverlayVerticalPadding => _metrics.LaneBlockPadding;
 
     private string? _selectedTextOverlayId;
     private double _textOverlayDragStartX = double.NaN;
@@ -8954,6 +9109,13 @@ public sealed partial class TimelineControl : UserControl
         var borderSelected = Color.FromArgb(255, 255, 235, 190);
         var handleColor = Color.FromArgb(255, 255, 255, 255);
         var textColor = Color.FromArgb(255, 255, 255, 255);
+
+        // An empty lane is a slim strip; say what it is for so it reads as a target, not a gap.
+        if (model.TextOverlays.Count == 0 && !_textOverlayCreateActive && h >= 12)
+        {
+            ds.DrawText("Double-click or drag to add text  ·  T adds at playhead",
+                new Rect(8, 0, Math.Max(0, w - 16), h), TrackHintTextColor, GetCachedLabelFormat(10f, centered: false));
+        }
 
         // Unlike the camera track, there is no per-video-segment "presence" bar here —
         // text overlays don't correspond to a source recording, only to user-created
@@ -9393,6 +9555,21 @@ public sealed partial class TimelineControl : UserControl
         // and treating each as a full 120-unit notch made pinch/scroll zoom wildly too fast.
         double notches = Math.Clamp(Math.Abs(delta) / 120.0, 0, MaxWheelNotchesPerEvent);
 
+        // Shift+Scroll, or plain scroll over the track-label gutter → scroll the lanes
+        // vertically (only meaningful once the timeline is shorter than its lanes).
+        bool ctrl = e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control);
+        bool overLabelGutter = e.GetCurrentPoint(this).Position.X < TrackLabelGutterWidth;
+        if (!ctrl && (e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift) || overLabelGutter))
+        {
+            if (LaneScrollViewer is { ScrollableHeight: > 0 } lanes)
+            {
+                double target = lanes.VerticalOffset + (delta > 0 ? -notches : notches) * VerticalWheelStep;
+                lanes.ChangeView(null, Math.Clamp(target, 0, lanes.ScrollableHeight), null, disableAnimation: true);
+            }
+            e.Handled = true;
+            return;
+        }
+
         if (e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control))
         {
             // Ctrl+Scroll → zoom, anchored on the time under the pointer.
@@ -9442,6 +9619,12 @@ public sealed partial class TimelineControl : UserControl
 
     /// <summary>Zoom multiplier for one 120-unit wheel notch.</summary>
     private const double WheelZoomStepFactor = 1.15;
+
+    /// <summary>Width of the track-label column (matches the XAML column definition).</summary>
+    private const double TrackLabelGutterWidth = 56;
+
+    /// <summary>DIPs the lanes scroll vertically per wheel notch.</summary>
+    private const double VerticalWheelStep = 40;
 
     /// <summary>Caps a single wheel event so a fast flick cannot jump the zoom by orders of magnitude.</summary>
     private const double MaxWheelNotchesPerEvent = 4.0;

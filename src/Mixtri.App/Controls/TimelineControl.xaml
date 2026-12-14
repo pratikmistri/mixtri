@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <UserControl
     x:Class="Mixtri_App.Controls.TimelineControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -13,6 +13,7 @@
     AutomationProperties.HelpText="Left and Right arrows move the playhead one frame, with Shift one second. Alt plus Left or Right selects the previous or next clip. Home and End jump to the start or end. Delete removes the selected clip.">
 
     <Grid
+        x:Name="RootGrid"
         PointerWheelChanged="Grid_PointerWheelChanged">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="56" />
@@ -20,25 +21,12 @@
             <ColumnDefinition Width="*" />
             <!-- Track canvases -->
         </Grid.ColumnDefinitions>
+        <!-- The ruler stays pinned; every lane below it scrolls vertically, so a capped or
+             splitter-sized timeline scrolls instead of clipping lanes or eating the preview.
+             All lane heights are applied from TimelineLayoutMetrics (ApplyMetrics). -->
         <Grid.RowDefinitions>
-            <RowDefinition Height="30" />
-            <!-- Time ruler -->
-            <RowDefinition Height="Auto" />
-            <!-- Video track group stack: one group per video track, each carrying its own
-                 video / zoom / cursor bands. The canvas owns its dynamic height so overlay
-                 groups grow it instead of clipping. -->
-            <RowDefinition x:Name="CameraRow" Height="44" />
-            <!-- Camera track -->
-            <RowDefinition Height="44" />
-            <!-- Text overlay track -->
-            <RowDefinition x:Name="AudioRow" Height="40" />
-            <!-- System audio track -->
-            <RowDefinition x:Name="MicRow" Height="40" />
-            <!-- Mic audio track -->
-            <RowDefinition x:Name="VoiceOverRow" Height="0" />
-            <!-- Inserted voice-over track -->
-            <RowDefinition x:Name="MusicRow" Height="0" />
-            <!-- Inserted music track -->
+            <RowDefinition x:Name="RulerRow" Height="24" />
+            <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <!-- Track labels -->
@@ -50,22 +38,65 @@
                        Opacity="0" Width="1" Height="1"
                        IsHitTestVisible="False" />
         </Border>
+
+        <canvas:CanvasControl
+            x:Name="TimeRulerCanvas"
+            Grid.Row="0"
+            Grid.Column="1"
+            Draw="TimeRulerCanvas_Draw"
+            PointerPressed="Track_PointerPressed"
+            PointerMoved="Track_PointerMoved"
+            PointerReleased="Track_PointerReleased"
+            PointerCaptureLost="Track_PointerCaptureLost"
+            PointerCanceled="Track_PointerCaptureLost"
+            PointerExited="Track_PointerExited"
+            AutomationProperties.Name="Time ruler" />
+
+        <ScrollViewer
+            x:Name="LaneScrollViewer"
+            Grid.Row="1"
+            Grid.ColumnSpan="2"
+            HorizontalScrollMode="Disabled"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollMode="Enabled"
+            VerticalScrollBarVisibility="Auto"
+            IsVerticalScrollChainingEnabled="False"
+            ZoomMode="Disabled">
+        <!-- Wheel input is handled on the lanes first (horizontal scroll / Ctrl-zoom), so the
+             ScrollViewer only ever scrolls vertically when Grid_PointerWheelChanged asks it to. -->
+        <Grid x:Name="LanesGrid" PointerWheelChanged="Grid_PointerWheelChanged">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="56" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <!-- Video track group stack: one group per video track, each carrying its own
+                 video / zoom / cursor bands. The canvas owns its dynamic height so overlay
+                 groups grow it instead of clipping. -->
+            <RowDefinition x:Name="CameraRow" Height="32" />
+            <RowDefinition x:Name="TextRow" Height="32" />
+            <RowDefinition x:Name="AudioRow" Height="28" />
+            <RowDefinition x:Name="MicRow" Height="28" />
+            <RowDefinition x:Name="VoiceOverRow" Height="0" />
+            <RowDefinition x:Name="MusicRow" Height="0" />
+        </Grid.RowDefinitions>
         <!-- The video row is a STACK of bands (video / zoom / cursor per track), so its label
              cannot be a single static TextBlock. The captions are plain XAML positioned from
              the same band geometry the canvas next to it draws with — deliberately NOT a
              CanvasControl: every extra CanvasControl multiplies the silent device-loss hazard
              the crash playbook exists for, and XAML keeps rendering when a GPU loss has
              blanked every canvas in the window. -->
-        <Border Grid.Row="1" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="0">
+        <Border Grid.Row="0" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="0">
             <Canvas x:Name="VideoTrackLabels" IsHitTestVisible="False" />
         </Border>
-        <Border x:Name="CameraTrackLabel" Grid.Row="2" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="4,0">
+        <Border x:Name="CameraTrackLabel" Grid.Row="1" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="4,0">
             <TextBlock Text="Camera" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="11" VerticalAlignment="Center" />
         </Border>
-        <Border Grid.Row="3" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="4,0">
+        <Border x:Name="TextTrackLabel" Grid.Row="2" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="4,0">
             <TextBlock Text="Text" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="11" VerticalAlignment="Center" />
         </Border>
-        <Border x:Name="AudioTrackLabel" Grid.Row="4" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0">
+        <Border x:Name="AudioTrackLabel" Grid.Row="3" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0">
             <Button x:Name="AudioMuteButton"
                     Click="AudioTrackLabel_Click"
                     Tag="System"
@@ -81,7 +112,7 @@
                 </StackPanel>
             </Button>
         </Border>
-        <Border x:Name="MicTrackLabel" Grid.Row="5" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0">
+        <Border x:Name="MicTrackLabel" Grid.Row="4" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0">
             <Button x:Name="MicMuteButton"
                     Click="AudioTrackLabel_Click"
                     Tag="Mic"
@@ -98,7 +129,7 @@
             </Button>
         </Border>
 
-        <Border x:Name="VoiceOverTrackLabel" Grid.Row="6" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0" Visibility="Collapsed">
+        <Border x:Name="VoiceOverTrackLabel" Grid.Row="5" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0" Visibility="Collapsed">
             <Button x:Name="VoiceOverLabelButton"
                     Click="AudioTrackLabel_Click"
                     Tag="VoiceOver"
@@ -114,7 +145,7 @@
                 </StackPanel>
             </Button>
         </Border>
-        <Border x:Name="MusicTrackLabel" Grid.Row="7" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0" Visibility="Collapsed">
+        <Border x:Name="MusicTrackLabel" Grid.Row="6" Grid.Column="0" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" Padding="0" Visibility="Collapsed">
             <Button x:Name="MusicLabelButton"
                     Click="AudioTrackLabel_Click"
                     Tag="Music"
@@ -133,21 +164,8 @@
 
         <!-- Canvases -->
         <canvas:CanvasControl
-            x:Name="TimeRulerCanvas"
-            Grid.Row="0"
-            Grid.Column="1"
-            Draw="TimeRulerCanvas_Draw"
-            PointerPressed="Track_PointerPressed"
-            PointerMoved="Track_PointerMoved"
-            PointerReleased="Track_PointerReleased"
-            PointerCaptureLost="Track_PointerCaptureLost"
-            PointerCanceled="Track_PointerCaptureLost"
-            PointerExited="Track_PointerExited"
-            AutomationProperties.Name="Time ruler" />
-
-        <canvas:CanvasControl
             x:Name="VideoTrackCanvas"
-            Grid.Row="1"
+            Grid.Row="0"
             Grid.Column="1"
             Height="118"
             Draw="VideoTrackCanvas_Draw"
@@ -162,7 +180,7 @@
 
         <canvas:CanvasControl
             x:Name="CameraTrackCanvas"
-            Grid.Row="2"
+            Grid.Row="1"
             Grid.Column="1"
             Draw="CameraTrackCanvas_Draw"
             PointerPressed="CameraTrack_PointerPressed"
@@ -176,7 +194,7 @@
 
         <canvas:CanvasControl
             x:Name="TextTrackCanvas"
-            Grid.Row="3"
+            Grid.Row="2"
             Grid.Column="1"
             Draw="TextTrackCanvas_Draw"
             PointerPressed="TextTrack_PointerPressed"
@@ -191,7 +209,7 @@
 
         <canvas:CanvasControl
             x:Name="AudioTrackCanvas"
-            Grid.Row="4"
+            Grid.Row="3"
             Grid.Column="1"
             Draw="AudioTrackCanvas_Draw"
             PointerPressed="Track_PointerPressed"
@@ -205,7 +223,7 @@
 
         <canvas:CanvasControl
             x:Name="MicTrackCanvas"
-            Grid.Row="5"
+            Grid.Row="4"
             Grid.Column="1"
             Draw="MicTrackCanvas_Draw"
             PointerPressed="Track_PointerPressed"
@@ -219,7 +237,7 @@
 
         <canvas:CanvasControl
             x:Name="VoiceOverTrackCanvas"
-            Grid.Row="6"
+            Grid.Row="5"
             Grid.Column="1"
             Visibility="Collapsed"
             Draw="VoiceOverTrackCanvas_Draw"
@@ -234,7 +252,7 @@
 
         <canvas:CanvasControl
             x:Name="MusicTrackCanvas"
-            Grid.Row="7"
+            Grid.Row="6"
             Grid.Column="1"
             Visibility="Collapsed"
             Draw="MusicTrackCanvas_Draw"
@@ -246,14 +264,17 @@
             PointerExited="Track_PointerExited"
             RightTapped="AudioTrackLane_RightTapped"
             AutomationProperties.Name="Music track" />
+        </Grid>
+        </ScrollViewer>
 
         <!-- Playhead overlay line — the only visual moved on a playback tick / scrub
              (see UpdatePlayheadVisual). Purely decorative: not hit-testable, and kept out
-             of the automation tree so it isn't announced while playing. -->
+             of the automation tree so it isn't announced while playing. Spans the pinned
+             ruler and the scrolling lanes. -->
         <Border
             x:Name="PlayheadLine"
             Grid.Row="0"
-            Grid.RowSpan="8"
+            Grid.RowSpan="2"
             Grid.Column="1"
             Width="2"
             HorizontalAlignment="Left"

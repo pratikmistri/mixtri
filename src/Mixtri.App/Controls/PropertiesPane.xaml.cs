@@ -38,6 +38,7 @@ public sealed partial class PropertiesPane : UserControl
     public PropertiesPane()
     {
         InitializeComponent();
+        SliderValueEditor.AttachAll(PaneContent);
         UpdateVisualState();
         BuildEdgeFades();
         ActualThemeChanged += (_, _) => BuildEdgeFades();
@@ -182,11 +183,113 @@ public sealed partial class PropertiesPane : UserControl
     };
 
     private PropertyPaneKind? _renderedPane;
+    private readonly Dictionary<PropertyPaneKind, double> _scrollByPane = new();
+
+    // ─── Header "Apply to all" ──────────────────────────────────────────
+
+    private readonly Dictionary<PropertyPaneKind, (string ToolTip, Action Apply)> _applyToAll = new();
+
+    /// <summary>
+    /// Offers a header "Apply to all" button while <paramref name="kind"/> is the active pane.
+    /// </summary>
+    public void RegisterApplyToAll(PropertyPaneKind kind, string toolTip, Action apply)
+    {
+        _applyToAll[kind] = (toolTip, apply);
+        UpdateVisualState();
+    }
+
+    private void ApplyToAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_applyToAll.TryGetValue(_selected, out var entry))
+            entry.Apply();
+    }
+
+    private void UpdateApplyToAllButton()
+    {
+        if (ApplyToAllButton is null) return;
+        if (_applyToAll.TryGetValue(_selected, out var entry))
+        {
+            ApplyToAllButton.Visibility = Visibility.Visible;
+            ToolTipService.SetToolTip(ApplyToAllButton, entry.ToolTip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ApplyToAllButton, entry.ToolTip);
+        }
+        else
+        {
+            ApplyToAllButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    // ─── Resizable width ────────────────────────────────────────────────
+
+    private const double MinPaneWidth = Mixtri.Core.Settings.EditorLayoutSettings.MinPropertiesPaneWidth;
+    private const double MaxPaneWidth = Mixtri.Core.Settings.EditorLayoutSettings.MaxPropertiesPaneWidth;
+    private const double DefaultPaneWidth = Mixtri.Core.Settings.EditorLayoutSettings.DefaultPropertiesPaneWidth;
+
+    private bool _resizing;
+    private double _resizeStartX;
+    private double _resizeStartWidth;
+
+    /// <summary>Width of the panel body (excluding the icon rail).</summary>
+    public double PaneWidth
+    {
+        get => PaneBody.Width;
+        set => PaneBody.Width = Mixtri.Core.Settings.EditorLayoutSettings.ClampPropertiesPaneWidth(value);
+    }
+
+    /// <summary>Raised when the user finishes resizing the panel (to persist the width).</summary>
+    public event EventHandler<double>? PaneWidthCommitted;
+
+    private void PaneResizeGrip_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(PaneResizeGrip).Properties.IsLeftButtonPressed) return;
+        _resizing = PaneResizeGrip.CapturePointer(e.Pointer);
+        if (!_resizing) return;
+        // Window coordinates: the panel's own origin moves as it resizes.
+        _resizeStartX = e.GetCurrentPoint(null).Position.X;
+        _resizeStartWidth = PaneBody.ActualWidth;
+        e.Handled = true;
+    }
+
+    private void PaneResizeGrip_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_resizing) return;
+        double x = e.GetCurrentPoint(null).Position.X;
+        // The panel is docked on the right, so dragging LEFT widens it.
+        PaneWidth = Math.Clamp(_resizeStartWidth - (x - _resizeStartX), MinPaneWidth, MaxPaneWidth);
+        e.Handled = true;
+    }
+
+    private void PaneResizeGrip_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_resizing) return;
+        PaneResizeGrip.ReleasePointerCapture(e.Pointer);
+        EndResize();
+        e.Handled = true;
+    }
+
+    private void PaneResizeGrip_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (_resizing) EndResize();
+    }
+
+    private void EndResize()
+    {
+        _resizing = false;
+        PaneWidthCommitted?.Invoke(this, PaneWidth);
+    }
+
+    private void PaneResizeGrip_DoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e)
+    {
+        PaneWidth = DefaultPaneWidth;
+        PaneWidthCommitted?.Invoke(this, PaneWidth);
+        e.Handled = true;
+    }
 
     private void UpdateVisualState()
     {
         PaneBody.Visibility = _isOpen ? Visibility.Visible : Visibility.Collapsed;
         PaneTitle.Text = TitleFor(_selected);
+        UpdateApplyToAllButton();
 
         SceneTab.IsChecked = _isOpen && _selected == PropertyPaneKind.Scene;
         TextSlideTab.IsChecked = _isOpen && _selected == PropertyPaneKind.TextSlide;
@@ -204,11 +307,16 @@ public sealed partial class PropertiesPane : UserControl
         TransitionView.Visibility = Vis(PropertyPaneKind.Transition);
         ZoomView.Visibility = Vis(PropertyPaneKind.Zoom);
 
-        // Each panel starts at the top rather than inheriting the previous panel's scroll.
+        // Each panel returns to where the user last left IT, rather than inheriting the
+        // previous panel's scroll (or always jumping to the top and re-scrolling every time).
         if (_renderedPane != _selected)
         {
+            if (_renderedPane is { } previous)
+                _scrollByPane[previous] = PaneScroller.VerticalOffset;
             _renderedPane = _selected;
-            PaneScroller.ChangeView(null, 0, null, true);
+            double restore = _scrollByPane.TryGetValue(_selected, out var saved) ? saved : 0;
+            PaneScroller.UpdateLayout();
+            PaneScroller.ChangeView(null, Math.Min(restore, PaneScroller.ScrollableHeight), null, true);
         }
 
         UpdateEdgeFades();

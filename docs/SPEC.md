@@ -122,6 +122,13 @@ Windows Snipping Tool drops frames during screen recording, and OBS Studio consu
 - ~~**Zoom keyframe editing**: Add/remove/adjust zoom points with handles~~
 - ~~**Undo/Redo**: Full history stack~~
 - *(bonus, not specced: segment transitions, text slides/overlays, multi-recording append)*
+- *(bonus)* **Density & layout**: Compact (default) / Comfortable lane heights from one
+  `TimelineLayoutMetrics`; draggable preview/timeline splitter (double-click resets); lanes scroll
+  under a pinned ruler; resizable properties pane with collapsible, remembered sections.
+- *(bonus)* **Clipboard & pro keys**: Ctrl+C / Ctrl+X / Ctrl+V (insert at playhead) / Ctrl+D for
+  clips, text slides/overlays, camera moves, zooms and inserted audio (also in context menus);
+  Ctrl+Alt+C/V paste style; T / Shift+T add text at playhead; J/K/L; Q/W trim to playhead;
+  Ctrl+K / Ctrl+B split; = / - / Shift+Z timeline zoom; F1 or ? lists shortcuts.
 
 ### F8: Audio
 - ~~**System audio capture**: WASAPI loopback for desktop audio~~

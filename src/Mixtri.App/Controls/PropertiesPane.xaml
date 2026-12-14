@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:panes="using:Mixtri_App.Controls.PropertyPanes"
+    xmlns:local="using:Mixtri_App.Controls"
     mc:Ignorable="d">
 
     <UserControl.Resources>
@@ -145,6 +146,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="PaneTitle"
                            Grid.Column="0"
@@ -152,8 +154,22 @@
                            FontWeight="SemiBold"
                            FontSize="14"
                            Text="Properties" />
-                <Button x:Name="CollapseButton"
+                <!-- Contextual "apply this to everything like it" for the active pane (text
+                     overlay / text slide style, transition). Lives in the header so it is never
+                     scrolled away below the controls it applies. -->
+                <Button x:Name="ApplyToAllButton"
                         Grid.Column="1"
+                        Margin="0,0,4,0"
+                        Padding="8,4"
+                        Visibility="Collapsed"
+                        Click="ApplyToAllButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="12" Glyph="&#xE8EE;" />
+                        <TextBlock Text="Apply to all" FontSize="12" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="CollapseButton"
+                        Grid.Column="2"
                         Padding="6"
                         Background="Transparent"
                         BorderThickness="0"
@@ -194,6 +210,22 @@
                         Opacity="0"
                         IsHitTestVisible="False" />
             </Grid>
+
+            <!-- Left-edge resize grip: drag to widen/narrow the panel; double-click resets. -->
+            <local:SplitterGrip
+                x:Name="PaneResizeGrip"
+                Grid.RowSpan="2"
+                Width="6"
+                HorizontalAlignment="Left"
+                Background="Transparent"
+                ResizesWidth="True"
+                AutomationProperties.Name="Resize properties panel"
+                ToolTipService.ToolTip="Drag to resize. Double-click to reset."
+                PointerPressed="PaneResizeGrip_PointerPressed"
+                PointerMoved="PaneResizeGrip_PointerMoved"
+                PointerReleased="PaneResizeGrip_PointerReleased"
+                PointerCaptureLost="PaneResizeGrip_PointerCaptureLost"
+                DoubleTapped="PaneResizeGrip_DoubleTapped" />
         </Grid>
 
         <!-- Vertical icon rail -->

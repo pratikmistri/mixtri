@@ -1,10 +1,11 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <UserControl
     x:Class="Mixtri_App.Controls.PropertyPanes.ScenePropertiesView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:conv="using:Mixtri_App.Converters"
     xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:controls="using:Mixtri_App.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
@@ -89,7 +90,37 @@
         </Style>
     </UserControl.Resources>
 
-    <StackPanel Spacing="20" Margin="0,14,0,18">
+    <!-- Collapsible groups: canvas shape, background, frame, motion. Each remembers whether
+         it was open, so the groups a user never tunes stay folded away. -->
+    <StackPanel Spacing="10" Margin="0,12,0,18">
+
+        <!-- Clip: only while a video clip is selected. Speed and audio used to live only in
+             the clip's right-click menu. -->
+        <controls:PropertySection x:Name="ClipSection" x:FieldModifier="public"
+                                  Header="Clip" SettingsKey="Scene.Clip" Visibility="Collapsed">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Speed" Style="{StaticResource PropertyLabelStyle}" />
+                <ctk:Segmented x:Name="ClipSpeedSegmented" x:FieldModifier="public"
+                               HorizontalAlignment="Stretch"
+                               AutomationProperties.Name="Clip speed">
+                    <ctk:SegmentedItem Content="¼×" Tag="0.25" ToolTipService.ToolTip="0.25× speed" />
+                    <ctk:SegmentedItem Content="½×" Tag="0.5" ToolTipService.ToolTip="0.5× speed" />
+                    <ctk:SegmentedItem Content="1×" Tag="1" ToolTipService.ToolTip="Normal speed" />
+                    <ctk:SegmentedItem Content="1.5×" Tag="1.5" ToolTipService.ToolTip="1.5× speed" />
+                    <ctk:SegmentedItem Content="2×" Tag="2" ToolTipService.ToolTip="2× speed" />
+                    <ctk:SegmentedItem Content="4×" Tag="4" ToolTipService.ToolTip="4× speed" />
+                </ctk:Segmented>
+                <ToggleSwitch x:Name="ClipAudioToggle" x:FieldModifier="public"
+                              OnContent="Clip audio on" OffContent="Clip audio muted"
+                              AutomationProperties.Name="Clip audio" />
+                <TextBlock x:Name="ClipAudioDetachedHint" x:FieldModifier="public"
+                           Style="{StaticResource PropertyHintStyle}" Visibility="Collapsed"
+                           Text="This clip's audio is detached onto its own blocks — edit or re-attach it from the audio lane." />
+            </StackPanel>
+        </controls:PropertySection>
+
+        <controls:PropertySection Header="Canvas" SettingsKey="Scene.Canvas">
+        <StackPanel Spacing="14">
 
         <!-- Aspect ratio grid: tile radios showing a proportional preview + label -->
         <StackPanel Spacing="8">
@@ -340,13 +371,11 @@
                 </Grid>
             </Border>
         </StackPanel>
+        </StackPanel>
+        </controls:PropertySection>
 
-        <!-- Section break: extra margin gives the divider room to read as a real
-             separator rather than another row in the stack. -->
-        <Border Height="1" Margin="0,6"
-                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-
-        <TextBlock Text="Background" Style="{StaticResource PropertySectionHeaderStyle}" />
+        <controls:PropertySection x:Name="BackgroundSection" x:FieldModifier="public" Header="Background" SettingsKey="Scene.Background">
+        <StackPanel Spacing="12">
 
         <!-- Preset picker -->
         <ComboBox HeaderTemplate="{StaticResource PropertyHeaderTemplate}"
@@ -460,6 +489,11 @@
                 </GridView.ItemContainerStyle>
             </GridView>
         </StackPanel>
+        </StackPanel>
+        </controls:PropertySection>
+
+        <controls:PropertySection x:Name="FrameSection" x:FieldModifier="public" Header="Frame" SettingsKey="Scene.Frame">
+        <StackPanel Spacing="8">
 
         <!-- Padding -->
         <Slider HeaderTemplate="{StaticResource PropertyHeaderTemplate}"
@@ -488,13 +522,11 @@
             x:Name="BorderToggle"
             x:FieldModifier="public"
             Header="Border" />
+        </StackPanel>
+        </controls:PropertySection>
 
-        <!-- Section break: extra margin gives the divider room to read as a real
-             separator rather than another row in the stack. -->
-        <Border Height="1" Margin="0,6"
-                Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-
-        <TextBlock Text="Motion" Style="{StaticResource PropertySectionHeaderStyle}" />
+        <controls:PropertySection x:Name="MotionSection" x:FieldModifier="public" Header="Motion" SettingsKey="Scene.Motion" IsExpanded="False">
+        <StackPanel Spacing="8">
 
         <!-- Motion blur: global, applies while the cursor moves and the view zooms/pans. -->
         <StackPanel Spacing="6">
@@ -513,5 +545,7 @@
             Header="Blur Amount"
             Minimum="0" Maximum="100"
             StepFrequency="5" />
+        </StackPanel>
+        </controls:PropertySection>
     </StackPanel>
 </UserControl>

@@ -211,6 +211,7 @@ public sealed partial class EditorPage : Page
             _graphicsDeviceManager.Attach();
         };
         WirePropertyPanels();
+        InitializeEditorLayout();
 
         // OverlayHeightSlider lives in the same view as OverlayWidthSlider (wired in
         // WirePropertyPanels, which this file does not own), so it is wired here instead —
