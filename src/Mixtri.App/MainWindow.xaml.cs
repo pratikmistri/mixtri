@@ -53,6 +53,66 @@ public sealed partial class MainWindow : Window
 
         NavFrame.Navigated += NavFrame_Navigated;
         NavFrame.NavigationStopped += NavFrame_NavigationStopped;
+
+        AppTitleBar.Loaded += AppTitleBar_Loaded;
+        // TitleBar re-applies its unscaled padding on FlowDirection changes; correct it after.
+        AppTitleBar.RegisterPropertyChangedCallback(FrameworkElement.FlowDirectionProperty,
+            (_, _) => DispatcherQueue.TryEnqueue(AlignTitleBarInsets));
+        AppWindow.Changed += (_, args) =>
+        {
+            if (args.DidSizeChange || args.DidPresenterChange) AlignTitleBarInsets();
+        };
+    }
+
+    private bool _titleBarScaleHooked;
+
+    private void AppTitleBar_Loaded(object sender, RoutedEventArgs e)
+    {
+        AlignTitleBarInsets();
+        if (!_titleBarScaleHooked && AppTitleBar.XamlRoot is { } root)
+        {
+            _titleBarScaleHooked = true;
+            root.Changed += (_, _) => AlignTitleBarInsets();
+        }
+    }
+
+    /// <summary>
+    /// WinUI's TitleBar sizes its caption-button padding columns straight from
+    /// <c>AppWindowTitleBar.LeftInset/RightInset</c>, which are PHYSICAL pixels, without
+    /// dividing by the rasterization scale — and only once, when its template is applied.
+    /// At 100% the two coincide; at 150% the right column came out 1.5× too wide, so
+    /// everything in RightHeader drifted left over the Minimize button, and moving the
+    /// window to a differently scaled display left the stale width in place. Re-applies
+    /// the insets in DIPs for the window's current scale.
+    /// </summary>
+    private void AlignTitleBarInsets()
+    {
+        try
+        {
+            if (AppTitleBar.XamlRoot is not { } root || root.RasterizationScale <= 0) return;
+            if (Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(AppTitleBar) == 0
+                || Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(AppTitleBar, 0) is not FrameworkElement layoutRoot)
+                return;
+
+            var scale = root.RasterizationScale;
+            var titleBar = AppWindow.TitleBar;
+            bool leftToRight = AppTitleBar.FlowDirection == FlowDirection.LeftToRight;
+            SetColumnWidth(layoutRoot, "LeftPaddingColumn", (leftToRight ? titleBar.LeftInset : titleBar.RightInset) / scale);
+            SetColumnWidth(layoutRoot, "RightPaddingColumn", (leftToRight ? titleBar.RightInset : titleBar.LeftInset) / scale);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MainWindow] Title bar inset alignment failed: {ex.Message}");
+        }
+    }
+
+    private static void SetColumnWidth(FrameworkElement templateRoot, string name, double dips)
+    {
+        if (templateRoot.FindName(name) is ColumnDefinition column
+            && Math.Abs(column.Width.Value - dips) > 0.01)
+        {
+            column.Width = new GridLength(dips);
+        }
     }
 
     private const int MinWidthDips = 1024;
