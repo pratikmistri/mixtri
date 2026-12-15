@@ -672,7 +672,13 @@ public class SplitAndInsertSegmentOperation : SegmentEditOperationBase
 
             var firstHalf = video with
             {
-                Id = _firstHalfId ??= Guid.NewGuid().ToString("N"),
+                // Same rule as SplitSegmentAtTimeOperation: detached-audio blocks point back
+                // at their clip by id (AudioTrack.DetachedFromSegmentId), so when any exist the
+                // first half keeps the original id. A fresh id would orphan them — Re-attach
+                // would vanish and unmuting the clip would play the capture twice.
+                Id = _firstHalfId ??= ReattachSegmentAudioOperation.HasDetachedAudio(model, video.Id)
+                    ? video.Id
+                    : Guid.NewGuid().ToString("N"),
                 Duration = localOffset,
                 SourceDuration = sourceOffset,
             };
@@ -694,9 +700,55 @@ public class SplitAndInsertSegmentOperation : SegmentEditOperationBase
             model.Segments.Insert(splitIndex + 1, _slide);
             model.Segments.Insert(splitIndex + 2, secondHalf);
         }
+        else if (splitIndex >= 0 && model.Segments[splitIndex] is TextSlideSegment baseSlide)
+        {
+            // Inside a base text slide: split it like a clip, so the insert lands AT the
+            // requested time instead of snapping back to the slide's start.
+            var localOffset = _splitTime - baseSlide.Start;
+
+            if (localOffset < SplitSegmentAtTimeOperation.MinHalf)
+            {
+                model.Segments.Insert(splitIndex, _slide);
+                return true;
+            }
+
+            if (baseSlide.Duration - localOffset < SplitSegmentAtTimeOperation.MinHalf)
+            {
+                model.Segments.Insert(splitIndex + 1, _slide);
+                return true;
+            }
+
+            var firstHalf = baseSlide with
+            {
+                Id = _firstHalfId ??= Guid.NewGuid().ToString("N"),
+                Duration = localOffset,
+            };
+
+            // The text window is measured from the slide's own start, so shift it for the
+            // second half: text that was due to appear (or disappear) after the insert point
+            // still does so at the same moment of the slide, not one insert-offset late.
+            var secondHalf = baseSlide with
+            {
+                Id = _secondHalfId ??= Guid.NewGuid().ToString("N"),
+                Duration = baseSlide.Duration - localOffset,
+                TextInStart = baseSlide.TextInStart > localOffset
+                    ? baseSlide.TextInStart - localOffset
+                    : TimeSpan.Zero,
+                TextOutEnd = baseSlide.TextOutEnd is { } outEnd
+                    ? (outEnd > localOffset ? outEnd - localOffset : TimeSpan.Zero)
+                    : null,
+                // A new, unconfigured boundary (see the video branch above).
+                InTransition = null,
+            };
+
+            model.Segments.RemoveAt(splitIndex);
+            model.Segments.Insert(splitIndex, firstHalf);
+            model.Segments.Insert(splitIndex + 1, _slide);
+            model.Segments.Insert(splitIndex + 2, secondHalf);
+        }
         else if (splitIndex >= 0)
         {
-            // Inside a base slide (or another non-video base segment): insert before it.
+            // Inside another kind of base segment: insert before it.
             model.Segments.Insert(splitIndex, _slide);
         }
         else

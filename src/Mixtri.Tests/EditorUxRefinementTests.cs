@@ -1,3 +1,4 @@
+using Mixtri.Core.Models;
 using Mixtri.Core.Processing;
 using Mixtri.Core.Settings;
 using Mixtri.Core.Timeline;
@@ -74,6 +75,96 @@ public sealed class EditorUxRefinementTests
 
         manager.Undo();
         Assert.AreEqual(1, model.Segments.Count);
+        Assert.AreEqual(TimeSpan.FromSeconds(10), model.Segments[0].Duration);
+    }
+
+    [TestMethod]
+    public void PastingIntoAClipWithDetachedAudio_KeepsItsIdOnTheFirstHalf_SoReattachStillWorks()
+    {
+        var model = TenSecondTimeline();
+        var manager = new UndoRedoManager(model);
+        var original = (VideoSegment)model.Segments[0];
+        model.AudioTracks.Add(new AudioTrack { DetachedFromSegmentId = original.Id });
+        var copy = original with { Id = Guid.NewGuid().ToString("N"), Duration = TimeSpan.FromSeconds(2) };
+
+        manager.Execute(new SplitAndInsertSegmentOperation(TimeSpan.FromSeconds(4), copy, "Paste Clip"));
+
+        Assert.AreEqual(3, model.Segments.Count);
+        Assert.AreEqual(original.Id, model.Segments[0].Id, "The detached block must still find its clip.");
+        Assert.IsTrue(ReattachSegmentAudioOperation.HasDetachedAudio(model, model.Segments[0].Id));
+        Assert.AreNotEqual(original.Id, model.Segments[2].Id);
+
+        // Redo reuses the same ids, so later operations that target a half still find it.
+        var secondHalfId = model.Segments[2].Id;
+        manager.Undo();
+        Assert.AreEqual(1, model.Segments.Count);
+        manager.Redo();
+        Assert.AreEqual(original.Id, model.Segments[0].Id);
+        Assert.AreEqual(secondHalfId, model.Segments[2].Id);
+    }
+
+    [TestMethod]
+    public void PastingInsideABaseTextSlide_SplitsItAtThePlayhead_AndUndoRestores()
+    {
+        var model = new TimelineModel();
+        var title = new TextSlideSegment
+        {
+            Text = "Title",
+            Duration = TimeSpan.FromSeconds(10),
+            TextInStart = TimeSpan.FromSeconds(6),
+            TextOutEnd = TimeSpan.FromSeconds(9),
+        };
+        model.Segments.Add(title);
+        model.RecalculateSegmentPositions();
+        var manager = new UndoRedoManager(model);
+        var clip = new VideoSegment
+        {
+            VideoFilePath = Primary,
+            SourceDuration = TimeSpan.FromSeconds(3),
+            Duration = TimeSpan.FromSeconds(3),
+        };
+
+        manager.Execute(new SplitAndInsertSegmentOperation(TimeSpan.FromSeconds(4), clip, "Paste Clip"));
+
+        Assert.AreEqual(3, model.Segments.Count);
+        Assert.AreSame(clip, model.Segments[1]);
+        Assert.AreEqual(TimeSpan.FromSeconds(4), clip.Start, "The paste lands at the playhead, not at the slide's start.");
+
+        var first = (TextSlideSegment)model.Segments[0];
+        var second = (TextSlideSegment)model.Segments[2];
+        Assert.AreEqual(TimeSpan.FromSeconds(4), first.Duration);
+        Assert.AreEqual(TimeSpan.FromSeconds(6), second.Duration);
+        Assert.AreEqual(TimeSpan.FromSeconds(7), second.Start);
+        Assert.AreEqual("Title", second.Text);
+        // The text window keeps its place within the slide: it appeared 6s in, i.e. 2s into
+        // the second half, and left 9s in, i.e. 5s into it.
+        Assert.AreEqual(TimeSpan.FromSeconds(2), second.TextInStart);
+        Assert.AreEqual(TimeSpan.FromSeconds(5), second.TextOutEnd);
+        Assert.IsNull(second.InTransition);
+
+        manager.Undo();
+        Assert.AreEqual(1, model.Segments.Count);
+        Assert.AreEqual(TimeSpan.FromSeconds(10), model.Segments[0].Duration);
+        Assert.AreEqual(title.Id, model.Segments[0].Id);
+    }
+
+    [TestMethod]
+    public void PastingNearABaseTextSlidesEdge_SnapsInsteadOfLeavingASliver()
+    {
+        var model = new TimelineModel();
+        model.Segments.Add(new TextSlideSegment { Text = "Title", Duration = TimeSpan.FromSeconds(10) });
+        model.RecalculateSegmentPositions();
+        var clip = new VideoSegment
+        {
+            VideoFilePath = Primary,
+            SourceDuration = TimeSpan.FromSeconds(3),
+            Duration = TimeSpan.FromSeconds(3),
+        };
+
+        new SplitAndInsertSegmentOperation(TimeSpan.FromSeconds(9.99), clip, "Paste Clip").Execute(model);
+
+        Assert.AreEqual(2, model.Segments.Count);
+        Assert.AreSame(clip, model.Segments[1]);
         Assert.AreEqual(TimeSpan.FromSeconds(10), model.Segments[0].Duration);
     }
 
