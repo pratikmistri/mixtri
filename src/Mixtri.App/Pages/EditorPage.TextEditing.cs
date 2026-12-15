@@ -1608,6 +1608,25 @@ public sealed partial class EditorPage
         // for them. This is the one call they all share.
         ProjectService.Instance.MarkDirty();
 
+        // The same handlers change the slide's look in place, so the highlighted style tile
+        // and "Reset to style" must follow: editing a preset's font size means the slide no
+        // longer matches it. SyncTextSlideControls is the only other place this is refreshed,
+        // and it runs only on selection. Suppressed (and restored, since some callers are
+        // already inside a suppressed block) so the tile selection does not echo back.
+        if (SelectedSlide() is { } editedSlide)
+        {
+            var wasSuppressed = _suppressSlideEvents;
+            _suppressSlideEvents = true;
+            try
+            {
+                SyncSlideAppearanceSelection(editedSlide);
+            }
+            finally
+            {
+                _suppressSlideEvents = wasSuppressed;
+            }
+        }
+
         // Coalesced: colour-picker, font-size and gradient-angle handlers call this every
         // tick, and repainting every timeline canvas each time is wasted UI-thread work. The
         // preview render below stays immediate; the track thumbnails catch up after a pause.

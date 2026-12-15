@@ -143,27 +143,58 @@ public sealed partial class EditorPage
 
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _pendingInlineEditTimer;
 
+    /// <summary>How often a pending inline-edit request checks whether its item is on screen.</summary>
+    private static readonly TimeSpan InlineEditPollInterval = TimeSpan.FromMilliseconds(60);
+
+    /// <summary>How long a pending inline-edit request waits for the preview before giving up.</summary>
+    private static readonly TimeSpan InlineEditWaitLimit = TimeSpan.FromSeconds(3);
+
     /// <summary>
     /// Opens the in-place text editor on <paramref name="itemId"/> once the preview has laid
     /// it out, so typing immediately replaces the placeholder text (select-all). One pending
     /// request at a time, and never re-entered on an edit already in progress: re-entering
     /// would recapture the half-typed text as the "original" Escape restores.
     /// </summary>
+    /// <remarks>
+    /// The preview render that puts the new item on screen is asynchronous and can take
+    /// longer than any fixed delay (a cold decoder, a busy machine), so the request polls
+    /// until the item is the preview's edit target rather than firing once and giving up.
+    /// It is dropped when the timeline is swapped for another project's, the item is gone,
+    /// playback starts, another edit begins, the page unloads, or the wait runs out.
+    /// </remarks>
     private void BeginInlineTextEditSoon(string itemId)
     {
         _pendingInlineEditTimer?.Stop();
         var timer = DispatcherQueue.CreateTimer();
         _pendingInlineEditTimer = timer;
-        timer.Interval = TimeSpan.FromMilliseconds(180);
-        timer.IsRepeating = false;
+        var model = ViewModel.Model;
+        var deadline = DateTime.UtcNow + InlineEditWaitLimit;
+        timer.Interval = InlineEditPollInterval;
+        timer.IsRepeating = true;
         timer.Tick += (t, _) =>
         {
-            t.Stop();
-            if (!ReferenceEquals(_pendingInlineEditTimer, t)) return;
-            _pendingInlineEditTimer = null;
-            if (_pageUnloaded || Preview.IsPlaying || _editingTextId is not null) return;
-            // Only the item just created — never whatever else happens to be under the playhead.
+            if (!ReferenceEquals(_pendingInlineEditTimer, t))
+            {
+                t.Stop();
+                return;
+            }
+
+            bool itemStillThere = ReferenceEquals(ViewModel.Model, model) &&
+                (model.TextOverlays.Any(o => o.Id == itemId) || model.Segments.Any(s => s.Id == itemId));
+            if (_pageUnloaded || Preview.IsPlaying || _editingTextId is not null ||
+                !itemStillThere || DateTime.UtcNow > deadline)
+            {
+                t.Stop();
+                _pendingInlineEditTimer = null;
+                return;
+            }
+
+            // Only the item just created — never whatever else happens to be under the
+            // playhead. Not on screen yet: keep waiting for the preview to catch up.
             if (GetActiveEditTargetForNewGesture()?.Id != itemId) return;
+
+            t.Stop();
+            _pendingInlineEditTimer = null;
             EnterTextEdit();
         };
         timer.Start();

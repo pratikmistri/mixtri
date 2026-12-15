@@ -52,7 +52,11 @@ public sealed partial class EditorPage
     private static object Detach(object item) => item switch
     {
         AudioTrack track => track.Clone(),
-        ZoomKeyframe keyframe => keyframe with { },
+        // Paste and Duplicate promote the copy to IsManual, and a zoom with no explicit
+        // framing mode (HasAuthoredCenter == null) takes its mode from IsManual. Pin the
+        // original's effective mode here, or a click zoom that follows the cursor would come
+        // back frozen at its original click position.
+        ZoomKeyframe keyframe => keyframe with { HasAuthoredCenter = keyframe.UsesAuthoredCenter },
         TimelineSegment segment => segment with { },
         _ => item,
     };
@@ -80,6 +84,18 @@ public sealed partial class EditorPage
         Timeline.CanPaste = true;
         Mixtri.Core.Diagnostics.DiagLog.Write("Editor", $"copied {DescribeClipboardItem(item)}");
     }
+
+    /// <summary>
+    /// True when Delete would act on a cursor point or a click marker. Those are corrections
+    /// to the recording's own telemetry and cannot be copied, so Cut must leave them alone
+    /// rather than delete one while the clipboard still holds something unrelated.
+    /// Mirrors the order <c>DeleteSelection</c> resolves its target in.
+    /// </summary>
+    private bool DeleteTargetIsUncopyable() =>
+        Timeline.SelectedInsertedAudioTrackId is null &&
+        Timeline.SelectedCameraSegmentId is null &&
+        Timeline.SelectedTextOverlayId is null &&
+        (Timeline.SelectedCursorAnchorId is not null || Timeline.SelectedClickTicks is not null);
 
     internal void PasteAtPlayhead()
     {
@@ -255,6 +271,18 @@ public sealed partial class EditorPage
                 placed.StartTime = atPlayhead ? playhead : track.End;
 
                 ViewModel.UndoRedoManager.Execute(new AddAudioTrackOperation(placed));
+
+                // Select the new block, as every other branch selects what it placed: a second
+                // Duplicate then continues after this copy instead of stacking onto it, and
+                // Delete removes the copy rather than the original. Clearing first matters —
+                // the audio selection setter does not clear the other selection kinds.
+                Timeline.SelectSegment(null);
+                // The control raises its deselection event only for a segment it held, so drop
+                // the page's own fallback mirror too (it also collapses the slide/clip panels).
+                if (_selectedPrimarySegmentId is not null || _selectedTextSlideId is not null)
+                    OnSegmentSelected(this, null);
+                Timeline.SelectedInsertedAudioTrackId = placed.Id;
+
                 RefreshInsertedAudio();
                 Timeline.Refresh();
                 break;

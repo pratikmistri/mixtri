@@ -176,27 +176,65 @@ public sealed partial class EditorPage
     private void CutSelection_Click(object sender, RoutedEventArgs e) => CutSelection();
 
     /// <summary>
-    /// Cut is a ripple delete, and on a segment timeline removing a segment already closes the
-    /// gap behind it — so the two gestures are the same edit and share one implementation.
+    /// Cut copies the selected item to the timeline clipboard and then removes it through the
+    /// same path Delete uses (a ripple delete for a segment), so Ctrl+X then Ctrl+V moves it.
     /// </summary>
     /// <remarks>
-    /// The legacy <see cref="EditorViewModel.CutSelectionCommand"/> must not be let anywhere
-    /// near a segment timeline: finding no clips to cut, it FABRICATES one spanning the whole
-    /// duration, which switches the timeline into legacy clip rendering the segment editor
-    /// never otherwise uses.
+    /// <para>Only a copyable selection is cut. A cursor point or click marker is deletable but
+    /// not copyable; cutting one would delete it while Ctrl+V pasted whatever unrelated item
+    /// the clipboard still held. That holds on a timeline with no video segments too (a music
+    /// bed or overlay left after the last clip was deleted): the selection is routed through
+    /// DeleteSelection there as well, or the cut would copy without removing and Ctrl+V would
+    /// duplicate instead of move.</para>
+    /// <para>Cutting the ONLY clip of a project with nothing else on its timeline copies it
+    /// but leaves it in place. Removing it would close the project and replace its undo
+    /// history (see ConfirmProjectClosingDeleteAsync), so Ctrl+V could not paste it back and
+    /// Ctrl+Z could not restore it. Delete stays the deliberate, confirmed way to do that.</para>
+    /// <para>The legacy <see cref="EditorViewModel.CutSelectionCommand"/> must not be let
+    /// anywhere near a segment timeline: finding no clips to cut, it FABRICATES one spanning
+    /// the whole duration, which switches the timeline into legacy clip rendering the segment
+    /// editor never otherwise uses. It runs only when nothing copyable is selected and the
+    /// timeline has no segments at all.</para>
     /// </remarks>
     private void CutSelection()
     {
-        // A real cut: the item goes to the clipboard first, so Ctrl+X then Ctrl+V moves it.
-        CopySelection();
-
-        if (ViewModel.Model.Segments.Count > 0)
+        if (DeleteTargetIsUncopyable())
         {
-            DeleteSelection();
+            ShowEditorMessage("Cursor points and click markers can't be cut. Press Delete to remove one.",
+                InfoBarSeverity.Informational);
             return;
         }
 
-        ViewModel.CutSelectionCommand.Execute(null);
+        var model = ViewModel.Model;
+        if (SelectedClipboardItem() is not { } item)
+        {
+            if (model.Segments.Count > 0)
+            {
+                CopySelection(); // says what can be selected; there is nothing to remove
+                return;
+            }
+
+            ViewModel.CutSelectionCommand.Execute(null);
+            return;
+        }
+
+        bool cutWouldCloseProject =
+            item is TimelineSegment cut &&
+            model.Segments.Any(s => s.Id == cut.Id) &&
+            model.Segments.Count <= 1 &&
+            !model.HasNonSegmentContent;
+
+        CopySelection();
+
+        if (cutWouldCloseProject)
+        {
+            ShowEditorMessage(
+                "Copied. The only clip stays in place, since cutting it would close the project. Press Delete to remove it.",
+                InfoBarSeverity.Informational);
+            return;
+        }
+
+        DeleteSelection();
     }
 
     private async void SaveAccelerator_Invoked(
